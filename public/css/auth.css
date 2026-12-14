@@ -1,0 +1,24 @@
+.auth-site { min-height: 100dvh; display: flex; flex-direction: column; }
+.auth-wrap { flex: 1; display: grid; place-items: center; padding: clamp(28px, 6vw, 70px) 16px; }
+.auth-card { width: min(460px, 100%); padding: clamp(24px, 5vw, 38px); border-radius: 22px; background: #171122; border: 1px solid #e6d6ff26; box-shadow: 0 30px 90px #05030b66; }
+.auth-card h1 { font-size: clamp(1.7rem, 5vw, 2.2rem); letter-spacing: -.035em; margin: 4px 0 8px; color: #f8f2ff; }
+.auth-lead { color: #c0b3d6; margin: 0 0 22px; font-size: .93rem; }
+.auth-form { display: grid; gap: 15px; }
+.auth-form label { display: grid; gap: 7px; font-size: .82rem; font-weight: 600; color: #e8ddf8; }
+.auth-form .form-control { background: #0f0a18; border: 1px solid #e6d6ff33; color: #f8f2ff; min-height: 46px; border-radius: 10px; }
+.auth-form .form-control:focus { background: #0f0a18; color: #fff; border-color: #b392ff; box-shadow: 0 0 0 3px #b392ff2e; }
+.auth-form .form-control::placeholder { color: #8b7fa5; }
+.auth-submit { min-height: 46px; justify-content: center; }
+.auth-code { letter-spacing: .45em; font-weight: 700; font-size: 1.15rem; }
+.auth-links { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; margin-top: 2px; }
+.auth-link { background: none; border: 0; padding: 0; color: #c9a8ff; font-size: .82rem; text-decoration: underline; text-underline-offset: 3px; }
+.auth-link:hover { color: #fff; }
+.auth-hint { margin: -4px 0 0; color: #a99cc0; font-size: .78rem; }
+.auth-alert { border-radius: 10px; padding: 10px 12px; margin-bottom: 16px; font-size: .84rem; background: #ff5f8a1a; border: 1px solid #ff5f8a55; color: #ffc3d2; }
+.auth-alert[data-tone="ok"] { background: #45d68a1a; border-color: #45d68a55; color: #bdf5d7; }
+.auth-success { display: grid; gap: 14px; justify-items: start; }
+.auth-success h2 { margin: 0; font-size: 1.35rem; color: #fff; }
+.auth-success p { margin: 0; color: #c4b7d9; font-size: .9rem; line-height: 1.55; }
+.auth-foot { text-align: center; padding: 22px; color: #8d81a4; font-size: .76rem; }
+.auth-foot a { color: #b9a4d9; }
+.auth-site .site-header { background: transparent; }

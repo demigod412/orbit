@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-basalt-palette="dusk" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Wallet-informed borrowing, strategy subscriptions and portfolio management.">
+  <title>Orbit Finance · Overview</title>
+  <link id="site-favicon" rel="icon" href="assets/basalt/brand/basalt-mark.svg">
+  <link rel="stylesheet" href="assets/basalt/css/bootstrap.css">
+  <link rel="stylesheet" href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="assets/basalt/css/basalt.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/crypto-platform.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-wallet.css">
+  <script defer src="assets/vendor/chart.js/chart.umd.min.js"></script>
+  <script defer src="js/api.js"></script>
+  <script defer src="js/wallet-auth.js"></script>
+  <script defer src="vendor/solana/web3.iife.js"></script>
+  <script defer src="assets/basalt/js/pages/multipurpose/orbit-wallet.js"></script>
+  <script defer src="assets/basalt/js/pages/multipurpose/crypto-platform.js"></script>
+</head>
+<body class="basalt-doc orbit">
+  <a class="visually-hidden-focusable orbit-skip" href="#basalt-stage">Skip to content</a>
+  <aside id="basalt-mainmenu" class="basalt-mainmenu orbit-sidebar" aria-label="Workspace navigation">
+    <a href="#overview" class="orbit-brand">
+      <span class="orbit-brand-mark" id="site-logo"><i class="bi bi-bezier2" aria-hidden="true"></i></span>
+      <span id="site-name">Orbit Finance</span>
+    </a>
+    <div class="orbit-workspace">
+      <span class="orbit-tile"><i class="bi bi-grid-1x2" aria-hidden="true"></i></span>
+      <span><strong id="workspace-name">Personal workspace</strong><small>Orbit Finance</small></span>
+    </div>
+    <nav id="orbit-nav"></nav>
+    <div id="orbit-sidebar-bottom" class="orbit-sidebar-bottom"></div>
+  </aside>
+  <button type="button" class="orbit-scrim" data-action="menu" aria-label="Close navigation" hidden></button>
+  <div class="basalt-frame orbit-frame">
+    <header class="basalt-topbar orbit-topbar">
+      <div class="orbit-path">
+        <button type="button" class="orbit-icon orbit-menu" data-action="menu" aria-label="Toggle navigation" aria-controls="basalt-mainmenu" aria-expanded="false"><i class="bi bi-list"></i></button>
+        <span id="breadcrumb-root">Workspace</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="breadcrumb-page">Overview</strong>
+      </div>
+      <div id="orbit-toolbar" class="orbit-toolbar"></div>
+    </header>
+    <main id="basalt-stage" class="basalt-stage orbit-stage" tabindex="-1">
+      <div id="orbit-page" class="orbit-page"></div>
+    </main>
+  </div>
+  <dialog id="orbit-dialog" class="orbit-dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="orbit-toast" class="orbit-toast" role="status" hidden></div>
+</body>
+</html>

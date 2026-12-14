@@ -1,0 +1,293 @@
+"use strict";
+
+const express = require("express");
+const { ethers } = require("ethers");
+const nacl = require("tweetnacl");
+const bs58 = require("bs58").default || require("bs58");
+const { get, run, setting, audit } = require("../db");
+const { hashPassword, verifyPassword, sha256, numericCode, uid, randomToken } = require("../crypto");
+const { sendTemplate } = require("../mailer");
+const { evmChain, chainLabel } = require("../registry");
+const sessions = require("../sessions");
+const m = require("../middleware");
+const config = require("../config");
+
+const router = express.Router();
+const WALLET_SESSION_DAYS = 90;
+
+function resolveChain(body) {
+  const raw = String(body.chain || "").toLowerCase();
+  if (raw === "solana") return { key: "solana", id: "solana" };
+  const direct = evmChain(raw);
+  if (direct) return { key: direct.key, id: direct.id };
+  let id = Number(body.chainId);
+  if (!Number.isInteger(id) || !evmChain(id)) id = Number.parseInt(String(body.chainId || "").replace(/^0x/i, "16"), 16);
+  const chain = evmChain(id) || evmChain("ethereum");
+  return { key: chain.key, id: chain.id };
+}
+
+function loginMessage(chain, id, address, nonce) {
+  const host = new URL(config.origin).host;
+  const label = chain === "solana" ? "Solana" : chainLabel(chain);
+  return `${host} wants you to sign in with your ${label} account:
+${address}
+
+Sign in to ${setting("site_name", "Orbit Finance")}. This signature proves wallet ownership and does not send a transaction.
+
+URI: ${config.origin}/auth.html
+Version: 1
+Chain ID: ${chain === "solana" ? "solana:mainnet" : id}
+Nonce: ${nonce}
+Issued At: ${new Date().toISOString()}`;
+}
+
+router.get("/wallet/nonce", m.wrap((req, res) => {
+  const { key, id } = resolveChain(req.query);
+  const address = m.addressFor(key, req.query.address);
+  const nonce = randomToken(12);
+  const message = loginMessage(key, id, address, nonce);
+  const stamp = new Date();
+  run("DELETE FROM wallet_nonces WHERE address = ? AND chain = ? AND consumed_at IS NULL", address, key);
+  run("INSERT INTO wallet_nonces (id, chain, address, nonce, message, expires_at, created_at) VALUES (?,?,?,?,?,?,?)",
+    uid("WN"), key, address, nonce, message, new Date(stamp.getTime() + 5 * 60000).toISOString(), stamp.toISOString());
+  res.json({ nonce, message, address, chain: key });
+}));
+
+function findWalletUser(chain, address) {
+  if (chain === "solana") {
+    return get(
+      `SELECT u.*, w.id AS wallet_id FROM wallets w JOIN users u ON u.id = w.user_id
+       WHERE w.chain = 'solana' AND w.address = ? ORDER BY u.created_at LIMIT 1`, address
+    );
+  }
+  return get(
+    `SELECT u.*, w.id AS wallet_id FROM wallets w JOIN users u ON u.id = w.user_id
+     WHERE w.chain = ? AND w.address = ? COLLATE NOCASE ORDER BY u.created_at LIMIT 1`,
+    chain, address
+  );
+}
+
+async function createWalletUser(chain, address) {
+  const id = uid("USR");
+  const stamp = new Date().toISOString();
+  const name = `Wallet ${address.slice(0, 6)}…${address.slice(-4)}`;
+  const email = `${chain}-${address.toLowerCase()}@wallet.local`;
+  run(`INSERT INTO users (id, name, email, password_hash, role, email_verified_at, created_at, updated_at)
+       VALUES (?,?,?,?,'user',?,?,?)`,
+    id, name, email, await hashPassword(randomToken(9)), stamp, stamp, stamp);
+  run("INSERT INTO wallets (id, user_id, chain, address, provider, chain_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+    uid("WAL"), id, chain, address, "wallet-auth", "", stamp, stamp);
+  return get("SELECT * FROM users WHERE id = ?", id);
+}
+
+router.post("/wallet/verify", m.wrap(async (req, res) => {
+  const { key } = resolveChain(req.body);
+  const address = m.addressFor(key, req.body.address);
+  const row = get(
+    "SELECT * FROM wallet_nonces WHERE address = ? AND chain = ? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1",
+    address, key
+  );
+  if (!row) throw new Error("Request a new sign-in message.");
+  if (new Date(row.expires_at) < new Date()) throw new Error("The sign-in message expired. Try again.");
+  if (String(req.body.message || "") !== row.message) throw new Error("The sign-in message does not match.");
+  const signature = String(req.body.signature || "");
+
+  if (key === "solana") {
+    let valid = false;
+    try {
+      const bytes = req.body.signatureEncoding === "base64" ? Buffer.from(signature, "base64") : bs58.decode(signature);
+      valid = nacl.sign.detached.verify(
+        Buffer.from(row.message, "utf8"),
+        bytes,
+        bs58.decode(address)
+      );
+    } catch { valid = false; }
+    if (!valid) throw new Error("The Solana signature is not valid.");
+  } else {
+    let recovered = "";
+    try { recovered = ethers.verifyMessage(row.message, signature); } catch { recovered = ""; }
+    if (!recovered || recovered.toLowerCase() !== address.toLowerCase()) throw new Error("The EVM signature is not valid.");
+  }
+  run("UPDATE wallet_nonces SET consumed_at = ? WHERE id = ?", new Date().toISOString(), row.id);
+
+  let user = findWalletUser(key, address);
+  if (!user) user = await createWalletUser(key, address);
+  if (user.disabled) throw new Error("This account is disabled.");
+
+  sessions.create(req, res, user.id, WALLET_SESSION_DAYS);
+  run("DELETE FROM wallet_remember WHERE expires_at < ?", new Date().toISOString());
+  const remember = randomToken(32);
+  run("INSERT INTO wallet_remember (id, user_id, token_hash, expires_at, created_at) VALUES (?,?,?,?,?)",
+    uid("WR"), user.id, sha256(remember), new Date(Date.now() + WALLET_SESSION_DAYS * 86400000).toISOString(), new Date().toISOString());
+  run("UPDATE wallets SET updated_at = ? WHERE user_id = ? AND chain = ? AND address = ?", new Date().toISOString(), user.id, key, address);
+  audit(user, `Wallet sign-in ${key} ${address}`, req.ip);
+  res.json({ ok: true, remember, role: user.role });
+}));
+
+router.post("/wallet/remember", m.wrap((req, res) => {
+  const token = String(req.body.token || "");
+  if (!token) throw new Error("Missing token.");
+  const row = get("SELECT * FROM wallet_remember WHERE token_hash = ? AND expires_at > ?", sha256(token), new Date().toISOString());
+  if (!row) throw new Error("Remembered session expired.");
+  const user = get("SELECT * FROM users WHERE id = ? AND disabled = 0", row.user_id);
+  if (!user) throw new Error("Account unavailable.");
+  sessions.create(req, res, user.id, WALLET_SESSION_DAYS);
+  res.json({ ok: true });
+}));
+
+function codeRow(email, purpose) {
+  return get(
+    "SELECT * FROM email_codes WHERE email = ? AND purpose = ? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1",
+    email, purpose
+  );
+}
+
+async function issueCode(user, purpose) {
+  const code = numericCode(6);
+  const created = new Date();
+  const expires = new Date(created.getTime() + config.emailCodeMinutes * 60000);
+  run("INSERT INTO email_codes (id, user_id, email, purpose, code_hash, expires_at, created_at) VALUES (?,?,?,?,?,?,?)",
+    uid("EC"), user.id, user.email, purpose, sha256(code), expires.toISOString(), created.toISOString());
+  const result = await sendTemplate(purpose === "reset" ? "reset" : "verify", user.email, {
+    name: user.name, email: user.email, code, expires: String(config.emailCodeMinutes)
+  });
+  return { code, queued: result.queued };
+}
+
+function checkCode(email, purpose, code) {
+  const row = codeRow(email, purpose);
+  if (!row) throw new Error("No active code. Request a new one.");
+  if (new Date(row.expires_at) < new Date()) throw new Error("The code has expired. Request a new one.");
+  if (row.attempts >= 6) throw new Error("Too many attempts. Request a new code.");
+  if (row.code_hash !== sha256(String(code || "").trim())) {
+    run("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?", row.id);
+    throw new Error("That code is not correct.");
+  }
+  run("UPDATE email_codes SET consumed_at = ? WHERE id = ?", new Date().toISOString(), row.id);
+  return row;
+}
+
+router.post("/register", m.wrap(async (req, res) => {
+  const name = m.clean(req.body.name, 60);
+  const email = m.email(req.body.email);
+  const password = m.password(req.body.password);
+  const inviteCode = m.clean(req.body.invite, 30).toUpperCase();
+  if (name.length < 2) throw new Error("Enter your display name.");
+  if (get("SELECT id FROM users WHERE email = ?", email)) throw new Error("That email is already registered.");
+
+  const requiresInvite = Boolean(setting("invites_required", 1)) || !setting("registration_open", 1);
+  let invite = null;
+  if (requiresInvite) {
+    invite = get("SELECT * FROM invites WHERE code = ? AND active = 1 AND used_by = ''", inviteCode);
+    if (!invite) throw new Error("Enter a valid, unused invite code.");
+  }
+
+  const stamp = new Date().toISOString();
+  const id = uid("USR");
+  run(`INSERT INTO users (id, name, email, password_hash, phone, country, invite_code, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+    id, name, email, await hashPassword(password), m.clean(req.body.phone, 40), m.clean(req.body.country, 60),
+    invite?.code || "", stamp, stamp);
+  audit({ id, name }, `Registered account ${email}`, req.ip);
+  const sent = await issueCode(get("SELECT * FROM users WHERE id = ?", id), "verify");
+  res.json({
+    ok: true, email,
+    delivery: sent.queued ? "email" : "outbox",
+    code: sent.queued ? undefined : sent.code
+  });
+}));
+
+router.post("/verify", m.wrap(async (req, res) => {
+  const email = m.email(req.body.email);
+  const user = get("SELECT * FROM users WHERE email = ?", email);
+  if (!user) throw new Error("No account uses that email.");
+  if (user.email_verified_at) return res.json({ ok: true, already: true });
+  checkCode(email, "verify", req.body.code);
+  if (user.invite_code) {
+    const invite = get("SELECT * FROM invites WHERE code = ? AND active = 1", user.invite_code);
+    if (!invite) throw new Error("Your invite code was revoked. Ask an administrator for a new one.");
+    if (invite.used_by && invite.used_by !== user.id) throw new Error("That invite code was already used by another account.");
+  }
+  const stamp = new Date().toISOString();
+  run("UPDATE users SET email_verified_at = ?, updated_at = ? WHERE id = ?", stamp, stamp, user.id);
+  if (user.invite_code) {
+    run("UPDATE invites SET used_by = ? WHERE code = ? AND used_by = ''", user.id, user.invite_code);
+  }
+  sessions.create(req, res, user.id);
+  audit(user, "Verified email address", req.ip);
+  await sendTemplate("welcome", user.email, { name: user.name, email: user.email });
+  res.json({ ok: true });
+}));
+
+router.post("/resend", m.wrap(async (req, res) => {
+  const email = m.email(req.body.email);
+  const user = get("SELECT * FROM users WHERE email = ?", email);
+  if (!user) throw new Error("No account uses that email.");
+  const purpose = req.body.purpose === "reset" ? "reset" : "verify";
+  if (purpose === "verify" && user.email_verified_at) return res.json({ ok: true, already: true });
+  const sent = await issueCode(user, purpose);
+  res.json({ ok: true, delivery: sent.queued ? "email" : "outbox", code: sent.queued ? undefined : sent.code });
+}));
+
+router.post("/login", m.wrap(async (req, res) => {
+  const email = m.email(req.body.email);
+  const user = get("SELECT * FROM users WHERE email = ?", email);
+  if (!user || !(await verifyPassword(req.body.password, user.password_hash))) {
+    throw new Error("Email or password is incorrect.");
+  }
+  if (user.disabled) throw new Error("This account is disabled.");
+  if (!user.email_verified_at) {
+    const sent = await issueCode(user, "verify");
+    const error = new Error("Verify your email to sign in. A new code was sent.");
+    error.status = 403;
+    error.payload = {
+      unverified: true, delivery: sent.queued ? "email" : "outbox",
+      code: sent.queued ? undefined : sent.code
+    };
+    throw error;
+  }
+  sessions.destroyAll(user.id);
+  sessions.create(req, res, user.id);
+  audit(user, "Signed in", req.ip);
+  res.json({ ok: true, role: user.role });
+}));
+
+router.post("/logout", (req, res) => {
+  const user = req.sessionUser;
+  sessions.destroy(req, res);
+  if (user) audit(user, "Signed out", req.ip);
+  res.json({ ok: true });
+});
+
+router.post("/forgot", m.wrap(async (req, res) => {
+  const email = m.email(req.body.email);
+  const user = get("SELECT * FROM users WHERE email = ?", email);
+  if (!user) return res.json({ ok: true, delivery: "none" });
+  const sent = await issueCode(user, "reset");
+  res.json({ ok: true, delivery: sent.queued ? "email" : "outbox", code: sent.queued ? undefined : sent.code });
+}));
+
+router.post("/reset", m.wrap(async (req, res) => {
+  const email = m.email(req.body.email);
+  const password = m.password(req.body.password);
+  const user = get("SELECT * FROM users WHERE email = ?", email);
+  if (!user) throw new Error("No account uses that email.");
+  checkCode(email, "reset", req.body.code);
+  run("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", await hashPassword(password), new Date().toISOString(), user.id);
+  sessions.destroyAll(user.id);
+  audit(user, "Reset password", req.ip);
+  res.json({ ok: true });
+}));
+
+router.post("/password", m.auth, m.wrap(async (req, res) => {
+  const user = req.sessionUser;
+  if (!(await verifyPassword(req.body.current, user.password_hash))) throw new Error("Current password is incorrect.");
+  const password = m.password(req.body.password);
+  run("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", await hashPassword(password), new Date().toISOString(), user.id);
+  sessions.destroyAll(user.id);
+  sessions.create(req, res, user.id);
+  audit(user, "Changed password", req.ip);
+  res.json({ ok: true });
+}));
+
+module.exports = router;

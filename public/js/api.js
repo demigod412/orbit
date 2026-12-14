@@ -1,0 +1,51 @@
+(() => {
+  "use strict";
+
+  let csrf = "";
+  let bootPromise = null;
+
+  function setCsrf(value) {
+    if (value) csrf = value;
+  }
+
+  function cookie(name) {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  async function request(path, options = {}) {
+    const init = { credentials: "same-origin", ...options };
+    init.headers = { Accept: "application/json", ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
+    if (init.method && init.method !== "GET") init.headers["X-CSRF-Token"] = csrf || cookie("orbit_csrf");
+    if (options.body !== undefined && typeof options.body !== "string") init.body = JSON.stringify(options.body);
+    const response = await fetch(path, init);
+    let data = null;
+    try { data = await response.json(); } catch { /* non-json */ }
+    if (!response.ok) {
+      const error = new Error(data?.error || `Request failed (${response.status}).`);
+      error.status = response.status;
+      error.data = data;
+      if (response.status === 401) window.dispatchEvent(new Event("orbit:unauthorized"));
+      throw error;
+    }
+    if (data?.csrf) setCsrf(data.csrf);
+    return data;
+  }
+
+  const get = (path) => request(path);
+  const post = (path, body) => request(path, { method: "POST", body: body ?? {} });
+  const patch = (path, body) => request(path, { method: "PATCH", body: body ?? {} });
+  const put = (path, body) => request(path, { method: "PUT", body: body ?? {} });
+  const del = (path) => request(path, { method: "DELETE" });
+
+  async function bootstrap() {
+    if (!bootPromise) bootPromise = get("/api/bootstrap");
+    const data = await bootPromise;
+    setCsrf(data.csrf);
+    return data;
+  }
+  function refreshBootstrap() { bootPromise = null; return bootstrap(); }
+
+  const api = { get, post, patch, put, del, bootstrap, refreshBootstrap, setCsrf };
+  if (typeof window !== "undefined") window.OrbitAPI = api;
+})();

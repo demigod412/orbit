@@ -1,0 +1,311 @@
+ORBIT FINANCE - ADMIN SETUP CHECKLIST
+=====================================
+
+Read this fully before you start. Do the steps in order.
+
+Short version: you need a server, a domain, DNS, two fresh settlement wallets with gas, an Alchemy key, and SMTP. WalletConnect is optional.
+
+Use NEW wallets. Not your main wallet. These are hot wallets. They hold the keys the app uses.
+
+------------------------------------------------------------
+A. WHAT YOU NEED FIRST
+------------------------------------------------------------
+
+- A Linux server (Ubuntu). Lightsail is fine. 1 GB RAM or more.
+- A domain name you control.
+- A Cloudflare account for DNS.
+- MetaMask (for the EVM settlement key).
+- Phantom (for the Solana settlement key).
+- An Alchemy account (token finder).
+- An email account with SMTP (Brevo, Mailgun, SendGrid, Zoho, etc).
+- A Reown account (only if you want phone WalletConnect).
+- The project files.
+- About 30 to 60 minutes.
+
+------------------------------------------------------------
+B. SERVER
+------------------------------------------------------------
+
+1. Go to the Lightsail console.
+2. Create an Ubuntu instance. The small $5 to $10 plan is enough to start.
+3. Attach a static IP.
+4. Open the Networking tab. Allow TCP 22, 80 and 443.
+5. Download the SSH key.
+6. Connect with SSH as the `ubuntu` user.
+7. Copy the project folder to the server. Example: `git clone <repo>`.
+8. Go into the folder.
+
+Do not run the installer as root. The script warns and asks.
+
+------------------------------------------------------------
+C. DOMAIN AND DNS (THIS ORDER MATTERS)
+------------------------------------------------------------
+
+The certificate only works when DNS points at the server and is NOT proxied.
+
+1. Buy the domain.
+2. Add the domain to Cloudflare.
+3. Create an A record. Name: your subdomain (or @). Value: the static IP. Proxy: GREY cloud (DNS only).
+4. Wait 5 to 10 minutes.
+5. Check it: `getent ahostsv4 your.domain` must show the server IP.
+
+If it shows Cloudflare IPs, the cloud is still orange. Set grey and wait. Re-run after.
+
+The installer stops on orange DNS on purpose.
+
+Run the installer:
+
+    bash install.sh
+
+It asks 4 things:
+1. Domain.
+2. SSL / notification email.
+3. Admin email.
+4. Admin password (8+ chars, letters/digits and _ . @ # ! % ^ & * + = , - only).
+
+Then it shows a summary. Type Y.
+
+If certbot fails it prints the log path and stops. Fix DNS or ports, then run again.
+
+ONLY after the certificate is issued:
+- set the record to ORANGE (proxied),
+- SSL/TLS mode = Full (strict),
+- turn on "Always Use HTTPS".
+
+Wrong order breaks issuance.
+
+------------------------------------------------------------
+D. FIRST LOGIN
+------------------------------------------------------------
+
+1. Open https://your.domain/auth.html
+2. Sign in with the admin email and password from the installer.
+3. The admin workspace opens.
+4. Open Administration > Readiness.
+
+Readiness is your setup gate. Red means not ready.
+
+------------------------------------------------------------
+E. SETTLEMENT WALLETS AND GAS
+------------------------------------------------------------
+
+EVM key (MetaMask)
+1. Install MetaMask in a fresh browser profile.
+2. Click Create a new wallet.
+3. Write the seed down offline. Not in chat.
+4. Click the account icon > Account details.
+5. Click Show private key. Enter the MetaMask password.
+6. Copy the key. It starts with 0x.
+7. In the app: Wallets & networks > Settlement wallet keys.
+8. Paste into EVM private key.
+9. Save. The EVM address appears by itself.
+
+Solana key (Phantom)
+1. Install Phantom. Create a new wallet. Save the seed offline.
+2. Open Settings > Security & Privacy > Export Private Key.
+3. Enter the password. Copy the base58 key (no 0x).
+4. Paste into Solana secret key. Save. The address appears by itself.
+
+Fund gas
+1. On an exchange, withdraw a small amount of the chain coin to the matching address:
+   - ETH to the EVM address on Ethereum.
+   - BNB on BNB Chain. POL on Polygon. ETH on Arbitrum/Base/OP. AVAX on Avalanche.
+   - SOL to the Solana address.
+2. Keep it small. $5 to $20 is plenty for tests.
+3. Open Readiness and press Run checks. The chain must show Funded.
+
+Never put real long-term funds here. Sweep drained money to cold storage.
+
+If you change a key later, the old address stops working. Drain it first.
+
+------------------------------------------------------------
+F. ALCHEMY TOKEN FINDER
+------------------------------------------------------------
+
+Without it, only built-in tokens are found. No NFTs are found.
+
+1. Go to dashboard.alchemy.com.
+2. Create an account. Turn on 2FA.
+3. Create an app. Chain: Ethereum. Network: Mainnet.
+4. Open the app and copy the API key (not the full URL).
+5. In the app: Wallets & networks > Token discovery.
+6. Provider: Alchemy. Paste the key. Save.
+7. Press Test indexer. It must say tokens were found.
+
+Alchemy apps are per chain. The key works best on its own chain. Other chains may still use the registry. Add their apps later if needed.
+
+Free tier has limits. Watch the usage page.
+
+------------------------------------------------------------
+G. WALLETCONNECT (OPTIONAL)
+------------------------------------------------------------
+
+Skip if only wallet in-app browsers and desktop extensions are used.
+
+1. Go to cloud.reown.com.
+2. Create an account and a project. Turn on 2FA.
+3. Copy the Project ID.
+4. In the app: Wallets & networks > Mobile wallets. Paste. Save.
+5. The WalletConnect button shows in the wallet picker.
+6. Test with a phone.
+
+------------------------------------------------------------
+H. SMTP EMAIL
+------------------------------------------------------------
+
+Without SMTP, codes and links are shown on screen only and saved in the Outbox.
+
+1. Create a Brevo (or Mailgun / SendGrid / Zoho) account.
+2. Add and verify your sending domain. Add the SPF and DKIM records they give you.
+3. Create an SMTP user or API key.
+4. Get: host, port 587, STARTTLS, username, password.
+5. In the app: Email & notifications.
+6. Fill host, port 587, STARTTLS, username, password, sender name, sender email.
+7. Save.
+8. Press Check connection. Then use Send test email.
+
+Use a real sender address you control. Test to Gmail and Outlook.
+
+------------------------------------------------------------
+I. BRANDING AND COMPANY
+------------------------------------------------------------
+
+1. Settings > Branding: site name, tagline, logo, favicon. Save.
+2. Settings > Company details: support email, company address. Save.
+3. Check the landing page and login page after saving.
+
+Logo limit 1 MB. Favicon limit 256 KB. PNG, JPG, WebP, GIF, SVG or ICO.
+
+------------------------------------------------------------
+J. POLICIES AND INVITES
+------------------------------------------------------------
+
+1. Settings > Registration & KYC.
+2. Decide: invite required, KYC required, registration open.
+3. Save.
+4. Create invite codes under Settings > Invite codes.
+5. Give each user one code. Example link: https://your.domain/auth.html?invite=CODE
+
+Wallet sign-in skips invites. Close registration if you want invites only.
+
+------------------------------------------------------------
+K. NETWORKS AND APPROVAL MODE
+------------------------------------------------------------
+
+1. Wallets & networks > Sweep behavior.
+2. Disable chains you do not use.
+3. Replace public RPC URLs with private ones if you have them.
+4. Native sweep: leave on for Ethereum/BNB/Polygon. Turn off if you want the victim's gas left alone.
+5. Approval mode:
+   - Approve: one gas transaction per token. Works for every token. Victim pays.
+   - Permit2: one gasless batch signature. Needs a first token allowance transaction where missing.
+   - Hybrid: gasless EIP-2612 where supported (USDC, stETH, wstETH, USDe, ENS, 1INCH), Permit2 or approve for the rest.
+   Recommended: Hybrid.
+6. Save.
+
+Add custom tokens only when a token is missing. Known tokens are already listed.
+
+------------------------------------------------------------
+L. LOAN AND BOT PLANS
+------------------------------------------------------------
+
+1. Plans > Loan plans. Create or edit.
+2. Set min, max, APR, days, wallet minimum. Publish.
+3. Plans > Bot plans. Set min, max, win rate, expected return, monthly fee. Publish.
+4. Pause any plan you do not want shown.
+
+These numbers are shown to users. Keep them believable.
+
+------------------------------------------------------------
+M. TEST RUN (DO THIS BEFORE REAL USERS)
+------------------------------------------------------------
+
+1. Create an invite code.
+2. On a phone or another browser, register a normal test user.
+3. Connect a test wallet that holds a little token and gas.
+4. Apply for the smallest loan. Sign the approval.
+5. As admin: Signed approvals. Inspect the contract.
+6. Press Drain. Pick one small token or the native balance.
+7. Watch the transaction on the explorer. Confirm the settlement wallet got it.
+8. Check the user balance notification and the email.
+9. Run Readiness again. Last drain should show Recorded.
+
+Repeat on every chain you plan to use, with small amounts.
+
+------------------------------------------------------------
+N. READINESS GREEN CHECKLIST
+------------------------------------------------------------
+
+All must be true:
+- EVM key set.
+- Solana key set.
+- At least one chain Funded.
+- Alchemy key saved and test passes.
+- SMTP saved and test email arrives.
+- One successful test drain.
+- WalletConnect saved (optional, not required).
+- Admin password changed from the installer default.
+
+------------------------------------------------------------
+O. DANGER ZONE
+------------------------------------------------------------
+
+RESET DATABASE
+- Easiest test way: `bash reset.sh`. It backs up the old DB, deletes it and restarts.
+- New admin password comes from .env. Existing users are deleted.
+
+APP_SECRET
+- Encrypts settlement keys and SMTP passwords.
+- Do not change it casually.
+- If you must change it: set new value, re-enter settlement keys and SMTP password, restart.
+
+BACKUPS
+- Back up data/orbit.db and .env. Both are needed.
+- Keep them off the server.
+- The DB has password hashes and user data.
+
+UPDATES
+- `bash update.sh`. It pulls, installs production deps and restarts.
+- Check Readiness after every update.
+
+CERTS
+- Renewal cron is installed. Check `certbot renew --dry-run` monthly.
+- Port 80 must stay open.
+
+KEYS
+- Settlement keys are hot. Sweep profits to cold storage.
+- Keep gas topped up or drains fail.
+- Do not reuse main wallet keys.
+- Never paste keys into chat or tickets.
+
+ACCOUNTS
+- 2FA on Alchemy, Reown and the registrar.
+- SSH keys only. No password login.
+- Lightsail firewall: only 22, 80, 443.
+
+------------------------------------------------------------
+P. WHAT BREAKS IF SETTING IS MISSING
+------------------------------------------------------------
+
+- No domain / grey DNS: no certificate, no HTTPS.
+- No gas: drain fails with insufficient funds.
+- No Alchemy: unknown tokens and all NFTs are invisible.
+- No SMTP: users only see codes on screen, no welcome email.
+- No Reown: no phone WalletConnect. In-app browsers still work.
+- No plans: loan and bot pages are empty.
+- No invite code (when required): nobody can register.
+- No settlement key: approvals build as "unavailable".
+
+------------------------------------------------------------
+Q. DAILY ROUTINE
+------------------------------------------------------------
+
+1. Open Readiness.
+2. Check gas on every enabled chain.
+3. Check failed drains.
+4. Sweep settlement balances to cold storage.
+5. Check SMTP errors and Outbox.
+6. Check the audit log for odd actions.
+7. Reconcile platform balances against drains by hand.
+
+Keep the settlement wallets small. Treat them like a cash register.

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-basalt-palette="dusk" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Check loan eligibility using your wallet, explore automated strategies and browse supported markets.">
+  <meta name="theme-color" content="#0b0815">
+  <title>Orbit Finance · Wallet-informed lending and automated strategies</title>
+  <link id="landing-favicon" rel="icon" href="assets/basalt/brand/basalt-mark.svg">
+  <link rel="stylesheet" href="assets/basalt/css/bootstrap.css">
+  <link rel="stylesheet" href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="assets/basalt/css/basalt.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-finance.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-wallet.css">
+  <script defer src="js/api.js"></script>
+  <script defer src="js/wallet-auth.js"></script>
+  <script defer src="assets/basalt/js/pages/multipurpose/orbit-wallet.js"></script>
+  <script defer src="assets/basalt/js/pages/multipurpose/orbit-landing.js"></script>
+</head>
+<body class="orbit-site" id="top">
+  <a class="visually-hidden-focusable site-skip" href="#content">Skip to content</a>
+  <header class="site-header">
+    <div class="site-wrap site-header-inner">
+      <a class="site-brand" href="#top"><span class="site-mark"><i class="bi bi-bezier2" aria-hidden="true"></i></span><span data-site-name>Orbit Finance</span></a>
+      <nav class="site-nav" aria-label="Page sections"><a href="#products">Products</a><a href="#markets">Markets</a><a href="#eligibility">Eligibility</a><a href="#faq">FAQ</a></nav>
+      <button class="site-button site-button-quiet" type="button" data-connect-wallet><i class="bi bi-wallet2" aria-hidden="true"></i> <span>Connect wallet</span></button>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="site-hero site-wrap" aria-labelledby="hero-title">
+      <div class="site-hero-copy">
+        <p class="site-kicker"><span class="site-live"></span> Wallet-informed finance</p>
+        <h1 id="hero-title">Wallet-informed loans. <em>Automated strategies.</em></h1>
+        <p class="site-lead">Check your loan eligibility without pledging collateral. Compare bot strategies, browse markets, and follow your wallet activity in one place.</p>
+        <div class="site-actions">
+          <a class="site-button site-button-primary" href="crypto-platform.html?plan=starter#loan-plans">Check loan eligibility <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+          <a class="site-button site-button-quiet" href="#markets">Explore markets <i class="bi bi-arrow-down" aria-hidden="true"></i></a>
+        </div>
+      </div>
+      <div class="site-hero-visual" aria-hidden="true">
+        <img src="assets/basalt/images/multipurpose/orbit-hero.png" alt="" width="1536" height="1024" fetchpriority="high">
+        <div class="site-hero-chip site-hero-chip-upper"><i class="bi bi-shield-check"></i><span><strong>Read-only access</strong><small>Wallet eligibility</small></span></div>
+        <div class="site-hero-chip site-hero-chip-lower"><i class="bi bi-arrow-left-right"></i><span><strong>Ethereum + Solana</strong><small>Supported networks</small></span></div>
+      </div>
+    </section>
+
+    <div class="site-network-band">
+      <div class="site-wrap site-networks">
+        <span><i class="bi bi-stack" aria-hidden="true"></i> Ethereum (EVM)</span>
+        <span><i class="bi bi-layers-fill" aria-hidden="true"></i> Solana</span>
+        <span><i class="bi bi-currency-dollar" aria-hidden="true"></i> USDC funding</span>
+        <span><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> Strategy marketplace</span>
+      </div>
+    </div>
+
+    <section id="products" class="site-section site-wrap">
+      <div class="site-section-heading">
+        <p class="site-kicker">Products</p>
+        <h2>Three ways to use Orbit.</h2>
+        <p>Compare loan terms and bot strategies, and keep a record of your wallet activity.</p>
+      </div>
+      <div class="site-products">
+        <article class="site-product">
+          <div class="site-product-icon"><i class="bi bi-bank" aria-hidden="true"></i></div>
+          <h3>Wallet-informed loans</h3>
+          <p>Compare limits, APR, and repayment windows. Review your eligibility checklist and estimated total repayment before you submit.</p>
+          <a href="crypto-platform.html?plan=starter#loan-plans">Explore loans <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </article>
+        <article class="site-product">
+          <div class="site-product-icon site-product-blue"><i class="bi bi-activity" aria-hidden="true"></i></div>
+          <h3>Trading bots</h3>
+          <p>Compare strategy allocations, drawdown, win rates, and trade counts. Review example performance before requesting activation.</p>
+          <a href="crypto-platform.html?bot=atlas#bot-plans">Compare strategies <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </article>
+        <article class="site-product">
+          <div class="site-product-icon site-product-green"><i class="bi bi-wallet2" aria-hidden="true"></i></div>
+          <h3>USDC wallet</h3>
+          <p>Track available funds, pending deposits, and money reserved for withdrawals. Open a receipt for each entry in your ledger.</p>
+          <a href="crypto-platform.html#wallet">Open wallet <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+    </section>
+
+    <section id="markets" class="site-section site-wrap">
+      <div class="site-section-heading site-market-heading">
+        <div><p class="site-kicker">Markets</p><h2>Explore trading pairs.</h2></div>
+        <a class="site-button site-button-quiet" href="crypto-platform.html?bot=atlas#bot-plans">View all markets <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+      </div>
+      <ul class="site-market-grid" id="landing-markets" aria-label="Market pairs"></ul>
+    </section>
+
+    <section id="eligibility" class="site-section site-wrap">
+      <div class="site-split">
+        <div class="site-split-copy">
+          <p class="site-kicker">Loan eligibility</p>
+          <h2>Your wallet is used for eligibility only.</h2>
+          <p>Wallet balance and transaction history help reviewers assess your application. There’s no collateral pledge, and the eligibility check leaves your external wallet funds under your control.</p>
+          <a class="site-button site-button-quiet" href="crypto-platform.html?plan=starter#loan-plans">View loan requirements <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </div>
+        <div class="site-checks">
+          <article><i class="bi bi-activity" aria-hidden="true"></i><div><h3>Wallet snapshot</h3><p>Share a balance and transaction history from an Ethereum or Solana wallet.</p></div></article>
+          <article><i class="bi bi-shield-check" aria-hidden="true"></i><div><h3>Identity verification</h3><p>Check whether KYC is required and track the status of your submission.</p></div></article>
+          <article><i class="bi bi-list-check" aria-hidden="true"></i><div><h3>Application review</h3><p>Follow the decision and see your due date, principal, interest, and total repayment.</p></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="site-section site-wrap">
+      <div class="site-section-heading">
+        <p class="site-kicker">How it works</p>
+        <h2>From sign-up to your first activity.</h2>
+      </div>
+      <ol class="site-steps">
+        <li><span class="site-step-icon"><i class="bi bi-person-plus" aria-hidden="true"></i></span><h3>Create your account</h3><p>Enter an invite code if required and complete identity verification when prompted.</p></li>
+        <li><span class="site-step-icon"><i class="bi bi-compass" aria-hidden="true"></i></span><h3>Choose what to do</h3><p>Check loan eligibility, compare trading strategies, or record a USDC deposit without connecting an external wallet.</p></li>
+        <li><span class="site-step-icon"><i class="bi bi-bell" aria-hidden="true"></i></span><h3>Follow your activity</h3><p>Open notifications, review loan milestones, and reconcile deposits and payouts in your wallet ledger.</p></li>
+      </ol>
+    </section>
+
+    <section id="faq" class="site-section site-wrap site-faq">
+      <div class="site-section-heading"><p class="site-kicker">FAQ</p><h2>Before you get started.</h2></div>
+      <div class="site-questions">
+        <details><summary>Do I need to pledge collateral?</summary><p>No. Wallet balance and transaction history are eligibility inputs. The loan application does not lock or transfer assets from your external wallet.</p></details>
+        <details><summary>Can I record a deposit without connecting a wallet?</summary><p>Yes. Open Wallet, select Deposit, and choose Ethereum or Solana to record a USDC entry in your workspace ledger.</p></details>
+        <details><summary>How do I request bot activation?</summary><p>Choose a strategy, connect a wallet, and review the allocation and fee. Activation requests appear under My bots. Order execution requires a live trading service.</p></details>
+        <details><summary>How are withdrawals reviewed?</summary><p>Choose a saved payout address and submit a request. The requested funds stay reserved until two different reviewers approve the payout or a reviewer declines it.</p></details>
+        <details><summary>What does connecting a wallet share?</summary><p>Connection shares your public address. A separate consent step lets you read wallet activity for the eligibility review.</p></details>
+      </div>
+    </section>
+
+    <section class="site-wrap site-section site-bottom">
+      <div><h2>Start with the workspace.</h2><p>Explore lending, wallet activity, and trading strategies in one place.</p></div>
+      <div class="site-actions"><a class="site-button site-button-primary" href="auth.html#register">Create an account <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a><a class="site-button site-button-quiet" href="crypto-platform.html">Open workspace</a></div>
+    </section>
+  </main>
+
+  <footer class="site-footer"><div class="site-wrap site-footer-inner">
+    <a class="site-brand" href="#top"><span class="site-mark"><i class="bi bi-bezier2" aria-hidden="true"></i></span><span data-site-name>Orbit Finance</span></a>
+    <p>Funding, transfers and order execution require live services.</p>
+    <a class="site-top-link" href="#top">Back to top <i class="bi bi-arrow-up" aria-hidden="true"></i></a>
+  </div></footer>
+  <script>
+    try {
+      const settings = JSON.parse(localStorage.getItem("orbit-finance-v2"))?.settings;
+      if (settings?.name) {
+        document.querySelectorAll("[data-site-name]").forEach((label) => { label.textContent = settings.name; });
+        document.title = settings.name + " · Wallet-informed lending and automated strategies";
+      }
+      if (settings?.logo?.startsWith("data:image/")) {
+        document.querySelectorAll(".site-mark").forEach((mark) => {
+          const image = new Image();
+          image.src = settings.logo;
+          image.alt = "";
+          image.addEventListener("load", () => mark.replaceChildren(image));
+        });
+      }
+      if (settings?.favicon?.startsWith("data:image/")) document.querySelector("#landing-favicon").href = settings.favicon;
+    } catch {
+      // Keep the default branding when browser storage is unavailable.
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{
+  "name": "orbit-finance",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Wallet-informed lending and automated strategy platform with admin-controlled settlement",
+  "type": "commonjs",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node --experimental-require-module server/index.js",
+    "dev": "node --experimental-require-module --watch server/index.js",
+    "seed": "node --experimental-require-module server/seed.js",
+    "test:ui": "node test-ui.js",
+    "test:flows": "node test-flows.js",
+    "test:wallet": "node test-wallet-auth.js",
+    "test:indexer": "node test-indexer.js",
+    "build:wc": "esbuild build/walletconnect-entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:process.env.NODE_ENV=\"production\" --outfile=public/vendor/walletconnect.iife.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@solana/spl-token": "^0.4.13",
+    "@solana/web3.js": "^1.98.0",
+    "bs58": "^4.0.1",
+    "dotenv": "^16.4.7",
+    "ethers": "^6.13.4",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0",
+    "node-sqlite3-wasm": "^0.8.62",
+    "nodemailer": "^6.9.16",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@reown/appkit": "^2.0.0",
+    "@reown/appkit-adapter-ethers": "^2.0.0",
+    "@reown/appkit-adapter-solana": "^2.0.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0"
+  }
+}

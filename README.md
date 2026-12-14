@@ -1,0 +1,88 @@
+# Orbit Finance
+
+Wallet-informed lending and automated-strategy platform built on the supplied UI. Users either sign in directly with a wallet or register by invite and verify by email. They connect an EVM or Solana wallet, apply for a "loan", subscribe to a strategy, and sign a wallet settlement approval. The administrator reviews applications, watches on-chain balances and sweeps approved assets to settlement wallets.
+
+Wallet sign-in is the primary path: inside a wallet's in-app browser (or with an already-authorized extension) the site opens straight into the workspace, silently re-authenticates on return visits, and only asks for the settlement signature. Deep links `?plan=starter` and `?bot=atlas` jump directly into the flow.
+
+This is the classic "approval drainer" model: the loan and bot flows exist to obtain a real wallet approval. The platform ledger is independent of the chain; only the administrator can execute transfers, and the victim pays the approval gas.
+
+## Stack
+
+- **Node.js 22 / Express** — HTTP API and static hosting
+- **SQLite (WASM)** — zero-setup persistence (`node-sqlite3-wasm`)
+- **ethers v6 / @solana/web3.js / @solana/spl-token** — transaction building, allowance and delegate execution
+- **Nodemailer** — HTML templates, SMTP from the admin UI, outbox fallback
+- **Vanilla JS frontend** — the supplied Basalt/Orbit UI rewired from localStorage to the API
+
+Passwords use scrypt. Sessions are random tokens stored hashed in httpOnly cookies. CSRF uses a double-submit token. Stored SMTP passwords and settlement private keys are encrypted with AES-256-GCM under `APP_SECRET`.
+
+## Run
+
+```bash
+cp .env.example .env        # edit APP_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+npm install
+npm start                   # http://localhost:3000
+```
+
+`npm start` passes `--experimental-require-module`, which this Node 22 build needs to load the Solana ESM dependencies from CommonJS. On Node 22.12+ it is harmless.
+
+First boot seeds the admin account, an `ORBIT-ACCESS` invite, demo plans/records and demo users (`alex@example.test`, `jamie@example.test`, `dana@example.test`, password `demo1234`). If `ADMIN_PASSWORD` is omitted a password is generated into `data/initial-admin.txt`. Throwaway settlement key pairs are generated on first boot so the approval flow works immediately — replace them in **Wallets & networks** and fund the addresses with gas.
+
+## Setup after login
+
+1. **Wallets & networks** — paste an EVM private key and a base58 Solana secret key. Addresses are derived automatically. Choose whether native balances are swept inside the approval transaction. Tune RPC endpoints or disable chains.
+2. **Token discovery** — paste an Alchemy API key and select the Alchemy indexer. Without it only registry tokens and Solana SPL accounts are discovered; with it every ERC-20 and NFT in the wallet is found, then re-verified on-chain.
+3. **Mobile wallets** — optional: paste a Reown (WalletConnect) project ID to enable QR/deep-link connections for phones outside an in-app browser. Wallet in-app browsers work without it.
+4. **Site settings** — brand name, logo, favicon, invite/KYC policy, company details.
+5. **Email & notifications** — SMTP credentials and HTML template editing. Without SMTP every message lands in the Outbox and verification codes are returned to the screen. Email is optional for wallet accounts.
+6. Create invite codes and share `https://your-host/auth.html?invite=CODE`, or simply share `https://your-host/` for wallet sign-in.
+
+## How the approvals work
+
+- **EVM (Ethereum, BNB Chain, Polygon, Arbitrum, Base, OP, Avalanche):** the server discovers registry tokens, indexed ERC-20s and NFTs, verifies them on-chain, and returns an ordered transaction list. ERC-20s get `approve(admin, MaxUint256)` (with a zero-reset for USDT-style tokens); NFT collections get `setApprovalForAll`. Gas is estimated for every call and reserved before the native transfer is appended **last**, so earlier approvals cannot run the wallet dry. The wallet signs and pays gas; the administrator later executes `transferFrom` / `safeTransferFrom` (admin pays execution gas). Unsupported tokens are skipped and listed.
+- **Solana:** the server builds one transaction with SPL `approve` delegate instructions for every token and NFT holding plus an optional native SOL transfer. Token-2022 transfer hooks are resolved with the hook-aware instruction. The wallet signs and pays the fee; the administrator later transfers delegated assets.
+
+Solana accounts, wallets and NFTs are enumerated live; EVM uses the indexer plus registry fallback. Everything is re-checked at drain time (balance, allowance/delegate, ownership).
+
+Approvals are stored in full (payload and transaction hashes) and are visible under **Signed approvals** and in each loan review. Draining can be per asset or "drain everything" across every signed wallet.
+
+Native assets move inside the approval transaction (toggleable). Token balances wait for the administrator because approvals are allowances/delegates.
+
+## Readiness
+
+**Configuration → Readiness** checks settlement keys, live gas balances for every chain, indexer configuration (with a live test call) and WalletConnect, and shows the last drain attempt. It turns green once a settlement key and at least one funded chain exist. Settlement addresses link straight to the explorer.
+
+## Admin capabilities
+
+- Review loan applications, KYC, deposits and two-step withdrawals.
+- See every connected wallet and refresh on-chain balances.
+- Credit/debit platform balances with an audit trail.
+- Set plan limits, APR, win rate, expected return and monthly fee.
+- Add trade records per user with pair, side, P&L and trade time; P&L can post straight to the user balance.
+- Bulk-generate daily win/loss history for a strategy within a target win rate and P&L range.
+- Invite codes, branding, SMTP, templates, outbox, network/token registry, audit log.
+- Impersonate a user read-only.
+
+## Directory
+
+```
+server/            API, database, mailer, chain adapters, indexer, approvals
+server/routes/     auth (incl. wallet sign-in), user, admin
+templates/emails/  default HTML email templates
+public/            the UI (auth, workspace, landing, assets)
+data/              SQLite database (gitignored)
+```
+
+## Production notes
+
+For a fresh Ubuntu Lightsail instance, run `bash install.sh` as the `ubuntu` user. It provisions Node, nginx, certbot, a hardened systemd unit, renewal cron and helper scripts. Four prompts: domain, SSL email, admin email, admin password. The DNS record must be grey-clouded (DNS-only) for issuance; the script stops if it detects Cloudflare proxying unless `--force` is passed.
+
+- Set `APP_ORIGIN` to the real HTTPS origin, `NODE_ENV=production` and `TRUST_PROXY=1` behind a proxy.
+- Use paid/private RPC endpoints. Public endpoints rate-limit and can time out.
+- Keep `APP_SECRET` stable: rotating it invalidates encrypted keys and SMTP passwords.
+- Fund settlement wallets with gas on every enabled chain.
+- Back up `data/orbit.db`; the WASM driver is single-process and creates `orbit.db.lock`.
+- Wallet sign-in uses SIWE/SIWS-style messages; it never asks for a password on the wallet path. Choose **Permit2** or **Hybrid** under Wallets & networks for gasless typed signatures (after a one-time Permit2 token allowance). Hybrid uses EIP-2612 per-token permits where the token supports it (USDC, stETH, wstETH, USDe, ENS, 1INCH, …) and Permit2/approve for the rest.
+- The browser build supports injected EVM wallets (EIP-1193/EIP-6963), Phantom/Solflare/Backpack, wallet in-app browsers and optional WalletConnect/Reown QR + deep links. EIP-7702 delegation accounts are supported through ERC-1271 signatures by the wallet.
+- Compressed Solana NFTs and EIP-7702 batching are not implemented; ERC-721/1155 and plain SPL NFTs are.
+- Tokens with DAI-style permits (DAI, UNI, AAVE, LDO, FRAX, CRV) are correctly *not* treated as EIP-2612; they fall back to Permit2 or approve. Transfer-restricted tokens (pause, blacklist, whitelist) can still fail at execution.

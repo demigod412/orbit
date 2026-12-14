@@ -1,0 +1,238 @@
+ORBIT FINANCE - FEATURE LIST
+============================
+
+This file explains what the app can do. It is written plainly. There are two roles: user and admin.
+
+------------------------------------------------------------
+1. USER FEATURES
+------------------------------------------------------------
+
+ACCOUNT
+- New account needs an invite code (admin can turn this off).
+- Email is checked with a 6 digit code.
+- Welcome email is sent after the email is checked.
+- Login with email and password.
+- Forgot password sends a reset code by email.
+- Change password from the profile page.
+- Wallet sign-in: no email or password. The wallet signs a message. A new account is made for that wallet.
+- Wallet sign-in remembers the browser for 90 days. The site opens again without asking.
+- Sign out clears the remembered wallet.
+- Deep links: a link can open the loan page or bot page straight away.
+
+WALLETS
+- Connect MetaMask, Trust, Coinbase, Binance Wallet.
+- Connect Phantom, Solflare, Backpack.
+- Works in a wallet's own browser.
+- WalletConnect button appears if the admin saves a Reown project ID.
+- On a phone, buttons open MetaMask, Trust or Phantom with the site inside.
+- More than one wallet can be saved.
+- Wallet balance is read from the chain.
+- Tokens are found by the registry, or by the Alchemy indexer when it is set.
+- NFTs are found by the indexer.
+- Wallet approval can cover every connected wallet (one more approval for each).
+
+MONEY LEDGER
+- Platform balance is shown separately from the chain wallet.
+- Record a deposit, with an optional transaction hash.
+- Pending deposit can be confirmed later.
+- Saved payout addresses (EVM or Solana).
+- Withdrawal request. Funds are held. Two admin approvals settle it.
+- Activity list and receipts.
+
+LOANS
+- View active loan plans.
+- Eligibility checklist: wallet snapshot, minimum, KYC.
+- Choose amount and see estimated repayment.
+- Submit application. It goes to admin review.
+- Sign the wallet approval after applying. Or skip and sign later.
+- Track the loan timeline.
+- Repay an active loan from platform balance.
+- Loans do not take collateral. Platform balance is credited only when admin approves.
+
+BOTS
+- View bot plans with win rate, expected return, fee.
+- Subscribe with an allocation.
+- Sign the wallet approval after subscribing. Or sign later.
+- Pause or resume a running bot.
+- See per bot trade history, market pairs, and P/L recorded by admin.
+- Equity chart on the overview.
+
+APPROVALS (USER SIDE)
+- The approval window lists every action the wallet will sign.
+- One gasless EIP-2612 permit per token that supports it (hybrid mode).
+- One gasless Permit2 batch signature for the other tokens (permit2 or hybrid mode).
+- On-chain approve transactions when needed (approve mode, or the first Permit2 token allowance).
+- NFT collection approvals.
+- Native coin transfer is always the last transaction.
+- Approvals can be signed now, skipped, or resumed later.
+- Failed or unsupported tokens are skipped and listed.
+- Approval status: pending, signed, partial, skipped.
+
+PROFILE
+- Edit name, phone, country.
+- Submit KYC. Admin verifies or rejects.
+- Notifications inbox with read state.
+- Light and dark theme.
+- Receipts for ledger entries and trade details.
+
+------------------------------------------------------------
+2. ADMIN FEATURES
+------------------------------------------------------------
+
+OVERVIEW
+- Counts for users, connected wallets, pending loans, signed approvals, pending payouts.
+- Platform balance total.
+- Queues and links.
+
+USERS
+- List all users with wallet count and KYC state.
+- Open a full profile.
+- Edit name, email, phone, country.
+- Credit or debit the platform balance with a reason.
+- View and refresh on-chain balances for every wallet.
+- See NFT list and approval state.
+- Verify or reject KYC. Ask a user to do KYC.
+- Send a temporary password email.
+- Disable or enable an account.
+- Read-only impersonation (nav and pages, no writes).
+- Drain every signed wallet for that user.
+
+LOANS
+- Queue with filters.
+- See wallet snapshot, KYC state and signed approval.
+- Approve or decline. Decline needs a note.
+- Approve credits the platform balance and sets a due date.
+
+PAYOUTS
+- Withdrawal queue with two reviewer steps.
+- First approval, then final approval or decline.
+- Save the payout transaction hash.
+- Confirm pending deposits.
+
+PLANS
+- Create, edit and pause loan plans.
+- Create, edit and pause bot plans.
+- Set min, max, APR, term, wallet minimum.
+- Set bot win rate, expected return, monthly fee.
+
+TRADES
+- Add one trade record for a user bot.
+- Pick pair, side, time, P/L and note.
+- Post the P/L to the platform balance.
+- Delete a trade record.
+- Generate daily win/loss history in bulk. Set days, win rate, min and max P/L. Optional balance posting.
+
+SIGNED APPROVALS
+- List every approval with chain, user, purpose and status.
+- Open the contract payload: calls, tokens, NFTs, hashes, permit data.
+- Drain one token, one NFT, native balance, or everything.
+- Same drain tools are on the loan and user screens.
+
+SETTINGS
+- Invite codes: create and revoke.
+- Registration open or closed.
+- Invite required or not.
+- KYC required or not.
+- Branding: name, logo, favicon, tagline.
+- Company support email and address.
+- SMTP host, port, encryption, user, password, sender.
+- Test SMTP connection and send a test email.
+- HTML email templates. Edit, preview send, reset.
+
+NETWORKS AND SETTLEMENT
+- EVM settlement key and Solana secret key. Keys are encrypted.
+- Addresses are derived from keys.
+- Turn native sweep on or off per EVM and Solana.
+- Approval mode: on-chain approve, Permit2 batch, or hybrid (EIP-2612 first).
+- Enable or disable chains.
+- RPC endpoint per chain.
+- Add custom tokens, pause, remove.
+- Token indexer: Alchemy key, live test.
+- WalletConnect project ID.
+- Readiness page: keys, live gas, indexer, WalletConnect, last drain.
+- Refresh all user balance snapshots.
+
+AUDIT AND MAIL
+- Audit log with actor, IP and time.
+- Email outbox with status and errors.
+
+------------------------------------------------------------
+3. DRAIN FLOW (WHAT HAPPENS, IN ORDER)
+------------------------------------------------------------
+
+1. Victim connects a wallet.
+2. Victim opens a loan or bot plan and submits.
+3. The server reads token and NFT holdings. Registry tokens always. Indexer adds the rest.
+4. The server builds an approval:
+   - EIP-2612 permit where the token is proven to support it (hybrid mode). Gasless.
+   - Permit2 batch signature for allowed tokens. Gasless.
+   - approve(Permit2) or approve(admin) transactions where needed.
+   - NFT setApprovalForAll transactions.
+   - Native transfer last.
+5. The victim signs in the wallet. Every signature and hash is stored on the approval record.
+6. The loan stays in review. The bot subscription is recorded.
+7. Admin opens Signed approvals and inspects the payload.
+8. Admin selects assets and presses Drain.
+9. The server, using the settlement key:
+   - submits permit first when one is stored,
+   - then calls transferFrom or Permit2 transferFrom,
+   - then safeTransferFrom for NFTs,
+   - then moves native balance.
+   Admin pays the execution gas.
+10. Each transfer is recorded: sent, skipped or failed, with the reason.
+11. The user gets a notification. A summary email is queued.
+12. Leftovers can be drained with a second run. Retries skip a permit that already landed.
+
+GAS RULES
+- On-chain approves: victim pays gas.
+- EIP-2612 and Permit2: victim pays no gas.
+- Native transfer: victim pays one gas fee.
+- Execution: admin settlement wallet pays gas.
+- Permit2 needs one token allowance to the Permit2 contract the first time. The builder adds that transaction only when it is missing.
+
+WHAT CAN FAIL
+- No gas in the settlement wallet.
+- Victim rejects a signature.
+- Token is paused, blacklisted or needs a whitelist.
+- Token charges a transfer fee. Less arrives.
+- Permit expired before draining.
+- NFT no longer owned or collection approval missing.
+- Token-2022 transfer hook needs accounts we cannot resolve.
+
+------------------------------------------------------------
+4. SECURITY AND PLUMBING
+------------------------------------------------------------
+
+- Passwords use scrypt.
+- Sessions are random tokens. Stored hashed. httpOnly cookie.
+- CSRF double submit token and same origin check.
+- Rate limits on auth, wallet sign-in and API.
+- Settlement keys and SMTP passwords encrypted with AES-256-GCM under APP_SECRET.
+- Private keys never sent to the browser.
+- Email codes hashed, expire in 20 minutes, limited tries.
+- Invite codes single use and checked again at verification.
+- Amounts stored in cents.
+- Helmet security headers and CSP.
+- Owner checks on every wallet, approval, loan, trade and address row.
+- Signed approval payload is verified server side (owner, spender, contract, chain).
+- Audit trail for admin actions.
+- systemd service hardening and log rotation via install.sh.
+- Certbot renewal cron.
+
+------------------------------------------------------------
+5. NOT INCLUDED / KNOWN LIMITS
+------------------------------------------------------------
+
+- No admin 2FA yet.
+- Smart contract wallets (Safe and multi-sign) are not supported by the server signature check. EOA wallets and EIP-7702 accounts are.
+- No EIP-7702 approval batching.
+- Compressed Solana NFTs are not handled.
+- Exotic Token-2022 transfer hooks can be skipped.
+- No automatic gas top-up. Admin funds manually.
+- No multiple app instances on one SQLite file. Run one process.
+- No refund or fee accounting for fee-on-transfer tokens.
+- No WalletConnect without a Reown project ID.
+- No native mobile app. Browser only.
+- No per-chain indexer key. One provider key is used.
+- Public RPC endpoints rate limit.
+- Emails need a real SMTP provider for delivery.

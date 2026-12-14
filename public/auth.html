@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-basalt-palette="dusk" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Sign in · Orbit Finance</title>
+  <link id="auth-favicon" rel="icon" href="assets/basalt/brand/basalt-mark.svg">
+  <link rel="stylesheet" href="assets/basalt/css/bootstrap.css">
+  <link rel="stylesheet" href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="assets/basalt/css/basalt.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-finance.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-wallet.css">
+  <link rel="stylesheet" href="css/auth.css">
+  <script defer src="js/api.js"></script>
+  <script defer src="js/wallet-auth.js"></script>
+  <script defer src="assets/basalt/js/pages/multipurpose/orbit-wallet.js"></script>
+  <script defer src="js/auth.js"></script>
+</head>
+<body class="orbit-site auth-site">
+  <header class="site-header">
+    <div class="site-wrap site-header-inner">
+      <a class="site-brand" href="index.html"><span class="site-mark"><i class="bi bi-bezier2" aria-hidden="true"></i></span><span data-site-name>Orbit Finance</span></a>
+      <a class="site-button site-button-quiet" href="index.html"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to site</a>
+    </div>
+  </header>
+
+  <main class="auth-wrap">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <p class="site-kicker" data-auth-kicker>Workspace access</p>
+      <h1 id="auth-title" data-auth-title>Sign in</h1>
+      <p class="auth-lead" data-auth-lead>Use the email and password on your account.</p>
+      <div id="auth-alert" class="auth-alert" role="alert" hidden></div>
+
+      <form data-auth-form="login" class="auth-form">
+        <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input class="form-control" name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Sign in</button>
+        <button type="button" class="site-button site-button-quiet auth-submit" data-wallet-login>Continue with wallet</button>
+        <div class="auth-links"><button type="button" class="auth-link" data-auth-go="forgot">Forgot password</button><button type="button" class="auth-link" data-auth-go="register">Create an account</button></div>
+      </form>
+
+      <form data-auth-form="register" class="auth-form" hidden>
+        <label>Display name<input class="form-control" name="name" autocomplete="name" maxlength="60" required></label>
+        <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" maxlength="160" required></label>
+        <label data-invite-field>Invite code<input class="form-control" name="invite" maxlength="30" autocomplete="off" placeholder="ORBIT-ACCESS" required></label>
+        <label>Password<input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="auth-hint">At least 8 characters. We will email you a verification code.</p>
+        <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Create account</button>
+        <div class="auth-links"><button type="button" class="auth-link" data-auth-go="login">Already have an account? Sign in</button></div>
+      </form>
+
+      <form data-auth-form="verify" class="auth-form" hidden>
+        <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
+        <label>Verification code<input class="form-control auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label>
+        <p class="auth-hint" data-verify-hint>Enter the 6-digit code from your inbox.</p>
+        <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Verify email</button>
+        <div class="auth-links"><button type="button" class="auth-link" data-auth-resend>Resend code</button><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></div>
+      </form>
+
+      <form data-auth-form="forgot" class="auth-form" hidden>
+        <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
+        <button type="submit" class="site-button site-button-primary auth-submit">Send reset code</button>
+        <div class="auth-links"><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></div>
+      </form>
+
+      <form data-auth-form="reset" class="auth-form" hidden>
+        <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
+        <label>Reset code<input class="form-control auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+        <label>New password<input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button type="submit" class="site-button site-button-primary auth-submit">Choose new password</button>
+        <div class="auth-links"><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></div>
+      </form>
+
+      <section class="auth-success" data-auth-form="success" hidden>
+        <h2 data-success-title>Check your inbox</h2>
+        <p data-success-text></p>
+        <button type="button" class="site-button site-button-primary" data-auth-go="login">Continue</button>
+      </section>
+    </section>
+  </main>
+
+  <footer class="auth-foot"><span data-site-name>Orbit Finance</span> · <a href="index.html">Product site</a></footer>
+</body>
+</html>
