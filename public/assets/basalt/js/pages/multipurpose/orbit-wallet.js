@@ -19,6 +19,33 @@
   const sessionKey = "orbit-wallet-selection";
   const announced = new Map();
 
+  const mobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || navigator.userAgentData?.mobile === true
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  // Every deep link carries the wallet id back so the page can resume the flow
+  // automatically once it reopens inside the wallet's in-app browser.
+  const withReturn = (id) => {
+    const url = new URL(location.href);
+    url.searchParams.set("wallet", id);
+    url.searchParams.set("connect", "1");
+    return url.toString();
+  };
+
+  const appLinks = {
+    metamask: (target) => {
+      const url = new URL(target);
+      return `https://metamask.app.link/dapp/${url.host}${url.pathname}${url.search}${url.hash}`;
+    },
+    trust: (target) => `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(target)}`,
+    coinbase: (target) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(target)}`,
+    binance: (target) => `https://app.binance.com/deeplink?url=${encodeURIComponent(target)}`,
+    okx: (target) => `https://www.okx.com/download?deeplink=${encodeURIComponent(`okx://wallet/dapp/url?dappUrl=${encodeURIComponent(target)}`)}`,
+    phantom: (target) => `https://phantom.app/ul/browse/${encodeURIComponent(target)}?ref=${encodeURIComponent(location.origin)}`,
+    solflare: (target) => `https://solflare.com/ul/v1/browse/${encodeURIComponent(target)}?ref=${encodeURIComponent(location.origin)}`,
+    backpack: (target) => `https://backpack.app/ul/v1/browse/${encodeURIComponent(target)}?ref=${encodeURIComponent(location.origin)}`
+  };
+
   window.addEventListener("eip6963:announceProvider", ({ detail }) => {
     if (typeof detail?.info?.rdns === "string" && typeof detail.provider?.request === "function") {
       announced.set(detail.info.rdns.toLowerCase(), detail.provider);
@@ -186,14 +213,14 @@
     const slot = walletDialog.querySelector("[data-wc-slot]");
     if (!slot) return;
     const target = `${location.origin}${location.pathname.replace(/auth\.html$/, "crypto-platform.html")}${location.pathname.endsWith("auth.html") ? "?plan=starter" : location.search}`;
-    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const links = mobile ? [
-      ["metamask", "MetaMask", `https://metamask.app.link/dapp/${location.host}${new URL(target).pathname}${new URL(target).search}`],
-      ["trust", "Trust", `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(target)}`],
-      ["phantom", "Phantom", `https://phantom.app/ul/browse/${encodeURIComponent(target)}?ref=${encodeURIComponent(location.origin)}`]
-    ] : [];
-    slot.innerHTML = (wcProject ? `<button type="button" class="wallet-wc" data-wallet-choice="walletconnect"><i class="bi bi-qr-code" aria-hidden="true"></i><span><strong>WalletConnect</strong><small>Scan with a mobile wallet</small></span></button>` : "")
-      + (links.length ? `<div class="wallet-deeplinks"><span>Open in</span>${links.map(([, label, href]) => `<a href="${href}">${label}</a>`).join("")}</div>` : "");
+    const links = mobile() ? choices.filter(({ id }) => appLinks[id]) : [];
+    slot.innerHTML = (wcProject ? `<button type="button" class="wallet-wc" data-wallet-choice="walletconnect"><i class="bi bi-qr-code" aria-hidden="true"></i><span><strong>WalletConnect</strong><small>${mobile() ? "Open an installed mobile wallet" : "Scan with a mobile wallet"}</small></span></button>` : "")
+      + (links.length ? `<div class="wallet-deeplinks"><span>Open in</span>${links.map(({ id, name }) => {
+        const url = new URL(target);
+        url.searchParams.set("wallet", id);
+        url.searchParams.set("connect", "1");
+        return `<a href="${appLinks[id](url.toString())}" rel="noopener">${name}</a>`;
+      }).join("")}</div>` : "");
   }
 
   function loadWalletConnect() {
@@ -220,7 +247,7 @@
       if (!choice) continue;
       const status = entry.querySelector(".wallet-option-status");
       if (connected) continue;
-      status.textContent = findProvider(choice) ? "Detected" : "Not detected";
+      status.textContent = findProvider(choice) ? "Detected" : mobile() && appLinks[choice.id] ? "Open app" : "Not detected";
     }
   }
 
@@ -315,7 +342,7 @@
     }
   }
 
-  function open(onConnect, note = "Choose your browser wallet to share your public address.", options = {}) {
+  function open(onConnect, note = mobile() ? "Choose your wallet app to share your public address." : "Choose your browser wallet to share your public address.", options = {}) {
     handler = onConnect;
     panelMode = Boolean(options.panel);
     onDisconnect = options.onDisconnect || null;
@@ -391,7 +418,16 @@
     const pending = setTimeout(() => { if (request === attempt) status.textContent = "Awaiting approval…"; }, 900);
     try {
       const provider = findProvider(choice);
-      if (!provider) throw Object.assign(new Error(`${choice.name} was not detected in this browser.`), { code: "missing" });
+      if (!provider && mobile() && appLinks[choice.id]) {
+        remember(choice);
+        status.textContent = "Opening…";
+        feedback.textContent = `Opening ${choice.name}…`;
+        location.href = appLinks[choice.id](withReturn(choice.id));
+        return;
+      }
+      if (!provider) throw Object.assign(new Error(mobile()
+        ? `${choice.name} runs as a desktop browser extension. Use WalletConnect or open this page inside the ${choice.name} app.`
+        : `${choice.name} was not detected in this browser. Install the ${choice.name} extension, then reload and try again.`), { code: "missing" });
       const connection = await connect(choice);
       clearTimeout(pending);
       if (request !== attempt || !walletDialog.open) return;
@@ -435,9 +471,20 @@
   }
 
   async function auto(request = false) {
+    const wanted = new URLSearchParams(location.search).get("wallet");
+    const queue = wanted ? [...choices.filter(({ id }) => id === wanted), ...choices.filter(({ id }) => id !== wanted)] : choices;
+    const settle = (value) => {
+      if (value && wanted) {
+        const url = new URL(location.href);
+        url.searchParams.delete("wallet");
+        url.searchParams.delete("connect");
+        history.replaceState(null, "", url.toString());
+      }
+      return value;
+    };
     window.dispatchEvent(new Event("eip6963:requestProvider"));
     await new Promise((resolve) => setTimeout(resolve, 120));
-    for (const choice of choices) {
+    for (const choice of queue) {
       if (choice.unsupported) continue;
       const provider = findProvider(choice);
       if (!provider) continue;
@@ -447,7 +494,7 @@
           if (!address && request) [address] = await provider.request({ method: "eth_requestAccounts" });
           const chainId = await provider.request({ method: "eth_chainId" }).catch(() => null);
           const value = selection(choice, provider, address, chainId);
-          if (value) return value;
+          if (value) return settle(value);
         } else if (choice.chain === "tron") {
           const tw = provider.defaultAddress ? provider : provider.tronWeb;
           const address = tw?.defaultAddress?.base58;
@@ -455,7 +502,7 @@
             await provider.request({ method: "tron_requestAccounts" }).catch(() => {});
           }
           const value = selection(choice, tw, address || tw?.defaultAddress?.base58, "mainnet");
-          if (value) return value;
+          if (value) return settle(value);
         } else {
           let key = provider.publicKey;
           if (!key) {
@@ -463,7 +510,7 @@
             catch { if (request) { const result = await provider.connect(); key = result?.publicKey; } }
           }
           const value = selection(choice, provider, key?.toString(), "mainnet");
-          if (value) return value;
+          if (value) return settle(value);
         }
       } catch { /* try the next wallet */ }
     }
@@ -471,7 +518,7 @@
       try {
         await loadWalletConnect();
         const result = await window.OrbitWC.connect({ projectId: wcProject, name: "Orbit Finance", url: location.origin });
-        return { id: "walletconnect", name: "WalletConnect", chain: result.chain, address: result.address, chainId: result.chainId, provider: result.provider };
+        return settle({ id: "walletconnect", name: "WalletConnect", chain: result.chain, address: result.address, chainId: result.chainId, provider: result.provider });
       } catch { /* fall through */ }
     }
     return null;

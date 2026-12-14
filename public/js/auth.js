@@ -147,15 +147,26 @@
     note("Password changed. Sign in with your new password.", "ok");
   });
 
+  async function walletSignIn(wallet, button) {
+    try {
+      note("Approve the sign-in message in your wallet…", "ok");
+      await window.OrbitAuth.signIn(wallet);
+      location.replace("crypto-platform.html");
+    } catch (error) {
+      note(error.code === 4001 ? "The signature was rejected in your wallet." : error.message);
+      if (button) button.disabled = false;
+    }
+  }
+
   $("[data-wallet-login]")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
-    note("Open your wallet and approve the sign-in message…", "ok");
+    note("Looking for a wallet…", "ok");
     try {
       const wallet = await window.OrbitWallet.auto(true);
-      if (!wallet) throw new Error("No browser wallet was detected. Open this page inside your wallet app or install an extension.");
-      await window.OrbitAuth.signIn(wallet);
-      location.replace("crypto-platform.html");
+      if (wallet) return walletSignIn(wallet, button);
+      button.disabled = false;
+      window.OrbitWallet.open((selected) => walletSignIn(selected, null), "Choose your wallet to sign in.");
     } catch (error) {
       note(error.code === 4001 ? "The signature was rejected in your wallet." : error.message);
       button.disabled = false;
@@ -227,6 +238,14 @@
         else location.replace("crypto-platform.html");
       }
     } catch { /* anonymous */ }
+
+    // Returning from a wallet app deep link: the page now runs inside the
+    // wallet's in-app browser, so connect and continue the sign-in. Do this
+    // before show() rewrites the URL without the query string.
+    if (new URLSearchParams(location.search).get("connect") === "1") {
+      const wallet = await window.OrbitWallet.auto(true);
+      if (wallet) { await walletSignIn(wallet, null); return; }
+    }
 
     show(location.hash === "#register" ? "register" : location.hash === "#forgot" ? "forgot" : "login");
   }

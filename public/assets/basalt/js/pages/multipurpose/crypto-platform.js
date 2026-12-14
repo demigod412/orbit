@@ -2449,10 +2449,13 @@
     showsAs = sessionStorage.getItem(impersonationKey) || "";
     await load();
     render();
+    const params = new URLSearchParams(location.search);
+    // Returning from a wallet app deep link while already signed in: connect
+    // the wallet now that its injected provider is available.
+    if (!selected && params.get("connect") === "1") selected = await window.OrbitWallet.auto(true);
     if (selected) { try { await attachConnection(selected); } catch { /* keep session */ } }
     else await restoreConnection();
 
-    const params = new URLSearchParams(location.search);
     const open = params.get("approval");
     if (open) {
       const approval = state.approvals.find((row) => row.id === open);

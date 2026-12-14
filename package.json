@@ -13,6 +13,7 @@
     "test:flows": "node --experimental-require-module test-flows.js",
     "test:wallet": "node --experimental-require-module test-wallet-auth.js",
     "test:indexer": "node --experimental-require-module test-indexer.js",
+    "test:mobile": "node --experimental-require-module test-mobile.js",
     "test:fork:evm": "node --experimental-require-module test-fork-evm.js",
     "test:fork:solana": "node --experimental-require-module test-fork-solana.js",
     "test:fork": "node --experimental-require-module test-fork-evm.js && node --experimental-require-module test-fork-solana.js",

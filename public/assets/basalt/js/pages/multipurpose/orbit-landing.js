@@ -81,6 +81,13 @@
 
     const restored = await window.OrbitWallet.restore();
     if (restored && boot?.user) showAddress(restored);
+
+    // Returning from a wallet app deep link: connect and continue where the
+    // user left off (sign in, then land in the workspace).
+    if (new URLSearchParams(location.search).get("connect") === "1") {
+      const picked = await window.OrbitWallet.auto(true);
+      if (picked) await connected(picked);
+    }
   }
   void init();
 
