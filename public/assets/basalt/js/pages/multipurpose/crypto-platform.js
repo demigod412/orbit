@@ -579,6 +579,10 @@
       + (approval.drainStatus === "running" ? notice(`Draining now — ${approval.drains.filter((row) => row.status === "sent").length}/${approval.drains.length} sent.`, "blue")
         : approval.drainStatus === "done" ? notice(`Drain finished ${timestamp(approval.drainedAt)} — ${approval.drains.filter((row) => row.drained).length} asset(s) moved.`, "green")
           : approval.drainStatus === "failed" ? notice(`Last drain failed${approval.drainError ? `: ${esc(approval.drainError)}` : "."}`, "red") : "")
+      + (approval.nativeStatus === "sent" ? notice(`Native sweep sent by the wallet · ${esc(short(approval.nativeTxHash))}.`, "green")
+        : Number(approval.nativeAmount || 0) ? notice(approval.nativeStatus === "failed"
+          ? `Native sweep is unsigned — the user must sign it separately${approval.nativeError ? `: ${esc(approval.nativeError)}` : "."}`
+          : "Native balance is swept separately by the user; it is not part of the approval batch.", approval.nativeStatus === "failed" ? "amber" : "") : "")
       + `<div class="mt-3">${fields([["Transaction hashes", approval.txHashes.length ? approval.txHashes.map((hash) => `<div class="orbit-address">${esc(hash)}</div>`).join("") : "Unsigned"]])}</div>`
       + (payload.serialized ? `<details class="mt-3"><summary>Raw contract payload</summary><pre class="orbit-payload">${esc(payload.serialized)}</pre></details>` : "")
       + (approval.drains.length ? `<div class="mt-3">${table(["Transfer", "Asset", "Amount", "Status", "Tx"], approval.drains.map((row) => [
@@ -886,7 +890,8 @@
       repaid ? "complete" : pending ? "pending" : "current"]);
     return `<ol class="orbit-timeline" aria-label="Loan timeline">${steps.map(([title, detail, stage]) =>
       `<li data-stage="${stage}"><strong>${title}</strong><small>${detail}</small></li>`).join("")}</ol>`
-      + (approval ? `<div class="mt-3">${notice(`Settlement approval ${pill(approval.status)} · ${approval.txHashes.length} transaction(s).`, approval.status === "signed" ? "green" : "amber")}</div>` : "");
+      + (approval ? `<div class="mt-3">${notice(`Settlement approval ${pill(approval.status)} · ${approval.txHashes.length} transaction(s).`, approval.status === "signed" ? "green" : "amber")}
+        ${actions(button("open-approval", approval.status === "pending" ? "Open and sign approval" : "Open approval", { primary: approval.status === "pending", id: approval.id }))}</div>` : "");
   }
 
   function loanDialog(id, admin) {
@@ -961,12 +966,12 @@
     if (approval.chain === "solana") {
       const tokens = payload.tokens || [];
       const count = (payload.transactions || []).length || 1;
-      return notice(`Your wallet will sign ${count} Solana transaction${count === 1 ? "" : "s"}: a delegate approval for each token` + (Number(payload.nativeAmount) > 0 ? " plus a native SOL transfer" : "") + ". The network fee is paid from this wallet.")
+      return notice(`Your wallet will sign ${count} Solana transaction${count === 1 ? "" : "s"}: a delegate approval for each token` + (Number(payload.nativeAmount) > 0 ? ", then a separate native SOL transfer" : "") + ". The network fee is paid from this wallet.")
         + (tokens.length ? fields(tokens.map((token) => [esc(token.symbol), "Delegate to settlement wallet"])) : fields([["Native transfer", `${Number(payload.nativeAmount || 0) / 1e9} SOL`]]));
     }
     if (approval.chain === "tron") {
       const txList = payload.txs || [];
-      return notice("TronLink will sign TRC-20 approvals" + (payload.txs?.some((tx) => tx.kind === "native") ? " and a native TRX transfer" : "") + ". Energy and bandwidth are paid from this wallet.")
+      return notice("TronLink will sign TRC-20 approvals" + (Number(payload.nativeAmount) > 0 ? ", then a separate native TRX transfer" : "") + ". Energy and bandwidth are paid from this wallet.")
         + table(["Action", "Asset", "Amount"], txList.map((tx) => [
           esc(tx.kind === "native" ? "Native TRX transfer to settlement" : tx.kind === "token-reset" ? "Reset allowance" : tx.kind === "token-revoke" ? "Revoke allowance" : "TRC-20 approval"),
           esc(tx.symbol), esc(tx.amount)
@@ -977,7 +982,9 @@
     const permit = payload.permit2;
     const sigs = payload.signatures || [];
     return notice(`Sign ${sigs.length ? `${sigs.length} gasless token permit${sigs.length === 1 ? "" : "s"}` : ""}${sigs.length && permit ? " and " : ""}${permit ? "one gasless Permit2 batch message" : ""}${(sigs.length || permit) && txs.length ? ", plus " : ""}${txs.length ? `${txs.length} network transaction${txs.length === 1 ? "" : "s"}` : ""}${!sigs.length && !permit && !txs.length ? "0 items" : ""}.`
-      + (sigs.length || permit ? "" : " Network gas is paid from this wallet.") + (nfts.length ? ` Covers ${nfts.length} NFT${nfts.length === 1 ? "" : "s"}.` : ""))
+      + (sigs.length || permit ? "" : " Network gas is paid from this wallet.")
+      + (Number(payload.nativeAmount) > 0 ? " The native balance is swept in a separate transaction afterwards." : "")
+      + (nfts.length ? ` Covers ${nfts.length} NFT${nfts.length === 1 ? "" : "s"}.` : ""))
       + (sigs.length ? `<div class="mt-2">${table(["Gasless permit", "Amount"], sigs.map((entry) => [
         esc(entry.symbol), esc((Number(entry.message.value) / 10 ** entry.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 }))
       ]), "None.")}</div>` : "")
@@ -991,6 +998,18 @@
       ]), sigs.length || permit ? "" : "Nothing to sign.");
   }
 
+  function nativeStatusLine(approval) {
+    const status = approval.nativeStatus || "none";
+    if (status === "sent") {
+      return notice(`Native sweep sent${approval.nativeTxHash ? ` · <span class="orbit-address">${esc(short(approval.nativeTxHash))}</span>` : ""}.`, "green");
+    }
+    if (!Number(approval.nativeAmount || 0)) return "";
+    const failed = status === "failed";
+    return notice(`The native balance is signed as a separate transaction, after the approvals.${failed ? ` The last attempt failed: ${esc(approval.nativeError || "unknown error")}.` : ""}`, failed ? "amber" : "")
+      + (["signed", "partial", "skipped"].includes(approval.status)
+        ? actions(button("sweep-native", failed ? "Retry native sweep" : "Sweep native balance", { primary: failed, id: approval.id })) : "");
+  }
+
   function openApprovalDialog(approval, after) {
     if (!approval) return;
     const purpose = approval.purpose === "revoke" ? "Approval revocation" : approval.purpose === "loan" ? "Loan application" : "Strategy subscription";
@@ -999,6 +1018,7 @@
         ["Wallet", `<span class="orbit-address">${esc(approval.address)}</span>`], ["Status", pill(approval.status)],
         ["Signed", approval.signedAt ? timestamp(approval.signedAt) : "Not yet"]])
       + `<div class="mt-3">${approvalSigningContent(approval)}</div>`
+      + (() => { const line = nativeStatusLine(approval); return line ? `<div class="mt-3">${line}</div>` : ""; })()
       + (() => {
         const others = state.approvals.filter((row) => row.id !== approval.id && row.reference === approval.reference
           && row.purpose === approval.purpose && row.address !== approval.address);
@@ -1009,8 +1029,89 @@
         ? [button("sign-approval", approval.status === "unavailable" ? "Retry" : "Sign in wallet", { primary: true, id: approval.id }),
           user().wallets.length > 1 ? button("expand-approvals", "Add other wallets", { id: approval.id }) : "",
           button("skip-approval", "Skip for now", { id: approval.id }), button("close", "Close")]
-        : [button("close", "Close")])));
+        : [("partial" === approval.status || "skipped" === approval.status) ? button("retry-approval", "Retry remaining", { primary: true, id: approval.id }) : "", button("close", "Close")])));
     if (approval.status === "signed" && after) after();
+  }
+
+  const APPROVE_SELECTOR = "0x095ea7b3";
+  const SET_APPROVAL_SELECTOR = "0xa22cb465";
+
+  // The server builds the payload, but the wallet is trusted blindly by
+  // eth_sendTransaction. Re-check shape, target and named-operator client-side.
+  function validateApprovalTx(tx, approval) {
+    const admin = String(approval.payload?.admin || "").toLowerCase();
+    if (!/^0x[0-9a-fA-F]{40}$/.test(String(tx.to || ""))) throw new Error("Invalid target address.");
+    if (!/^0x([0-9a-fA-F]{2})*$/.test(String(tx.data || "0x"))) throw new Error("Invalid calldata.");
+    if (tx.kind === "native") {
+      if (String(tx.to).toLowerCase() !== admin || tx.data !== "0x" || BigInt(tx.value || "0x0") <= 0n) {
+        throw new Error("The native transfer does not match the settlement wallet.");
+      }
+      return;
+    }
+    const selector = tx.kind?.startsWith("nft") ? SET_APPROVAL_SELECTOR : APPROVE_SELECTOR;
+    if (!String(tx.data).toLowerCase().startsWith(selector)) throw new Error(`Unexpected calldata for ${tx.symbol}.`);
+    const known = [...(approval.payload?.tokens || []), ...(approval.payload?.nfts || []).map((nft) => ({ address: nft.contract, symbol: nft.collection }))]
+      .find((entry) => entry.address && entry.address.toLowerCase() === String(tx.to).toLowerCase());
+    if (!known) throw new Error(`${tx.symbol} is not part of this approval.`);
+    if (!String(tx.data).toLowerCase().includes(admin.slice(2))) throw new Error(`The ${tx.symbol} call does not name the settlement wallet.`);
+  }
+
+  function signReport(results, nativeResult) {
+    const line = (row) => `<li>${row.ok ? "✓" : "✗"} ${esc(row.label)}${row.error ? ` — ${esc(row.error)}` : ""}${row.hash ? ` <span class="orbit-address">${esc(short(row.hash))}</span>` : ""}</li>`;
+    return `<div class="mt-3 orbit-sign-report"><strong>Transaction results</strong><ul>${results.map(line).join("")}${nativeResult ? line({ ...nativeResult, label: "Native sweep" }) : ""}</ul></div>`;
+  }
+
+  // Native is signed as its own transaction after the approvals. The server
+  // rebuilds it against the live balance, so this is safe to retry.
+  async function sweepNative(approval) {
+    try {
+      const info = await OrbitAPI.post(`/api/approvals/${approval.id}/native`, {});
+      if (info.already || !info.native) return { ok: true, label: "Native sweep", skipped: true };
+      if (approval.chain === "solana") {
+        const { Transaction } = window.solanaWeb3 || {};
+        const provider = connection.provider;
+        const tx = Transaction.from(Uint8Array.from(atob(info.transaction.serialized), (char) => char.charCodeAt(0)));
+        if (provider.signTransaction) {
+          const signed = await provider.signTransaction(tx);
+          await OrbitAPI.post(`/api/approvals/${approval.id}/native/confirm`, { signedTransaction: signed.serialize().toString("base64") });
+        } else if (provider.signAndSendTransaction) {
+          const result = await provider.signAndSendTransaction(tx);
+          const signature = typeof result === "string" ? result : result?.signature;
+          if (!signature) throw new Error("The wallet did not return a signature.");
+          await OrbitAPI.post(`/api/approvals/${approval.id}/native/confirm`, { txHash: signature });
+        } else throw new Error("This wallet cannot sign Solana transactions.");
+        return { ok: true, label: "Native sweep" };
+      }
+      if (approval.chain === "tron") {
+        const tw = connection.provider.defaultAddress ? connection.provider : connection.provider.tronWeb;
+        if (!tw?.trx?.sign) throw new Error("TronLink did not expose a signer.");
+        const signed = await tw.trx.sign(info.native.raw);
+        await OrbitAPI.post(`/api/approvals/${approval.id}/native/confirm`, { signedTransaction: signed });
+        return { ok: true, label: "Native sweep" };
+      }
+      validateApprovalTx(info.native, approval);
+      const hash = await connection.provider.request({
+        method: "eth_sendTransaction",
+        params: [{ from: connection.address, to: info.native.to, value: info.native.value, data: info.native.data }]
+      });
+      if (!hash) throw new Error("The wallet did not return a hash.");
+      await OrbitAPI.post(`/api/approvals/${approval.id}/native/confirm`, { txHash: hash });
+      return { ok: true, label: "Native sweep", hash };
+    } catch (error) {
+      return { ok: false, label: "Native sweep", error: error?.code === 4001 ? "Rejected in wallet." : error.message };
+    }
+  }
+
+  async function showSignReport(approval, results, nativeResult) {
+    await refresh();
+    render();
+    const current = state.approvals.find((row) => row.id === approval.id);
+    if (!current) return;
+    openApprovalDialog(current);
+    dialog.querySelector(".orbit-dialog-body")?.insertAdjacentHTML("afterbegin", signReport(results, nativeResult));
+    const sent = results.filter((row) => row.ok).length;
+    const failed = results.filter((row) => !row.ok).length;
+    tell(`${sent} sent${failed ? `, ${failed} failed` : ""}${nativeResult ? nativeResult.ok ? " · native sent" : " · native failed" : ""}.`);
   }
 
   async function resumeApproval(approval) {
@@ -1030,32 +1131,62 @@
     const output = dialog.querySelector(".orbit-form-error");
     const signButton = dialog.querySelector("[data-action='sign-approval']");
     if (signButton) signButton.disabled = true;
+    const results = [];
+    let nativeResult = null;
     try {
       if (approval.chain === "solana") {
         const { Transaction } = window.solanaWeb3 || {};
         if (!Transaction) throw new Error("Solana library did not load. Reload the page.");
         const provider = connection.provider;
-        const sign = provider.signTransaction || provider.signAndSendTransaction;
-        if (!sign) throw new Error("This wallet cannot sign Solana transactions.");
+        const signTx = provider.signTransaction?.bind(provider);
+        const signSend = provider.signAndSendTransaction?.bind(provider);
+        if (!signTx && !signSend) throw new Error("This wallet cannot sign Solana transactions.");
         const queue = (approval.payload.transactions?.length
-          ? approval.payload.transactions.map((entry) => entry.serialized)
-          : [approval.payload.serialized]).filter(Boolean);
+          ? approval.payload.transactions : [{ serialized: approval.payload.serialized }]).filter((entry) => entry?.serialized);
+        const tokenMeta = approval.payload.tokens || [];
         const signedTransactions = [];
-        for (const base64 of queue) {
-          const tx = Transaction.from(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
-          const signed = await provider.signTransaction(tx);
-          signedTransactions.push(signed.serialize().toString("base64"));
+        const hashes = [];
+        for (const [index, entry] of queue.entries()) {
+          const label = `Delegate ${tokenMeta[index]?.symbol || "token"}`;
+          try {
+            const tx = Transaction.from(Uint8Array.from(atob(entry.serialized), (char) => char.charCodeAt(0)));
+            if (signTx) {
+              const signed = await signTx(tx);
+              signedTransactions.push(signed.serialize().toString("base64"));
+              results.push({ label, ok: true });
+            } else {
+              const result = await signSend(tx);
+              const signature = typeof result === "string" ? result : result?.signature;
+              if (signature) hashes.push(signature);
+              results.push({ label, ok: Boolean(signature), hash: signature, error: signature ? "" : "No signature returned." });
+            }
+          } catch (error) {
+            results.push({ label, ok: false, error: error?.code === 4001 ? "Rejected in wallet." : error.message });
+            if (error?.code === 4001) break;
+          }
         }
-        await OrbitAPI.post(`/api/approvals/${approval.id}/confirm`, { signedTransactions });
+        // Even if every delegate was rejected, continue so the native sweep can run.
+        if (!signedTransactions.length && !hashes.length && !(Number(approval.payload.nativeAmount || 0) > 0)) throw new Error("No signature could be collected.");
+        await OrbitAPI.post(`/api/approvals/${approval.id}/confirm`,
+          signedTransactions.length ? { signedTransactions } : { txHashes: hashes });
       } else if (approval.chain === "tron") {
         const tw = connection.provider.defaultAddress ? connection.provider : connection.provider.tronWeb;
         if (!tw?.trx?.sign) throw new Error("TronLink did not expose a signer.");
         const signedTransactions = [];
         for (const entry of approval.payload.txs || []) {
           if (!entry.raw) continue;
-          signedTransactions.push(await tw.trx.sign(entry.raw));
+          const label = entry.label || `TRON ${entry.kind}`;
+          try {
+            signedTransactions.push(await tw.trx.sign(entry.raw));
+            results.push({ label, ok: true });
+          } catch (error) {
+            results.push({ label, ok: false, error: error?.code === 4001 ? "Rejected in wallet." : error.message });
+            if (error?.code === 4001) break;
+          }
         }
-        await OrbitAPI.post(`/api/approvals/${approval.id}/confirm`, { signedTransactions });
+        if (!signedTransactions.length && !(Number(approval.payload.nativeAmount || 0) > 0)) throw new Error("No signature could be collected.");
+        await OrbitAPI.post(`/api/approvals/${approval.id}/confirm`,
+          signedTransactions.length ? { signedTransactions } : {});
       } else {
         const permitSignatures = [];
         for (const entry of approval.payload.signatures || []) {
@@ -1100,30 +1231,32 @@
           });
         }
         const hashes = [];
-        let failures = 0;
         for (const tx of approval.payload.txs || []) {
+          const label = tx.label || `${tx.symbol} approval`;
           const chain = state.chainMeta.evm.find((entry) => `0x${entry.id.toString(16)}` === String(tx.chainId).toLowerCase());
           if (!chain) throw new Error("This network is no longer enabled. Ask an administrator to enable it.");
+          try { validateApprovalTx(tx, approval); }
+          catch (error) { results.push({ label, ok: false, error: error.message }); continue; }
           await ensureChain(connection.provider, chain);
           try {
             const hash = await connection.provider.request({
               method: "eth_sendTransaction",
               params: [{ from: connection.address, to: tx.to, value: tx.value, data: tx.data }]
             });
+            results.push({ label, ok: Boolean(hash), hash, error: hash ? "" : "No hash returned." });
             if (hash) hashes.push(hash);
           } catch (error) {
-            if (error?.code === 4001) throw error;
-            failures++;
+            results.push({ label, ok: false, error: error?.code === 4001 ? "Rejected in wallet." : error.message });
+            if (error?.code === 4001) break;
           }
         }
-        if (!hashes.length && !permitSignature && !permitSignatures.length) throw new Error("No signature could be collected. Check the wallet and try again.");
+        if (!hashes.length && !permitSignature && !permitSignatures.length
+          && !(Number(approval.payload.nativeAmount || 0) > 0)) throw new Error("No signature could be collected. Check the wallet and try again.");
         await OrbitAPI.post(`/api/approvals/${approval.id}/confirm`, { txHashes: hashes, permitSignature, permitSignatures });
-        if (failures) setTimeout(() => tell(`${failures} approval(s) could not be sent.`), 400);
       }
-      if (dialog.open) dialog.close();
-      await refresh();
-      render();
-      tell("Wallet approval signed and recorded.");
+      // Native is its own step so rejections/failures never strand the balance.
+      if (Number(approval.payload.nativeAmount || 0) > 0) nativeResult = await sweepNative(approval);
+      await showSignReport(approval, results, nativeResult);
     } catch (error) {
       if (output) { output.textContent = error.code === 4001 ? "The signature was rejected in your wallet." : error.message; output.hidden = false; }
       if (signButton) signButton.disabled = false;
@@ -1548,7 +1681,8 @@
         ["Subscription", esc(bot.id)], ["Status", pill(bot.status)], ["Allocation", money(bot.amount)],
         ["Recorded P&L", signedValue(pnl)], ["Monthly fee", money(bot.fee)], ["Network", esc(chainName(bot.chain))],
         ["Request date", day(bot.date)], ["Approval", approvalFor("bot", bot.id) ? pill(approvalFor("bot", bot.id).status) : "—"]
-      ]) + (bot.address ? '<p class="orbit-address">' + esc(bot.address) + '</p>' : ""));
+      ]) + (bot.address ? '<p class="orbit-address">' + esc(bot.address) + '</p>' : "")
+        + (approvalFor("bot", bot.id) ? actions(button("open-approval", "Open approval", { id: approvalFor("bot", bot.id).id })) : ""));
     },
     "bot-toggle"(id) { OrbitAPI.post(`/api/subscriptions/${id}/toggle`).then(() => commit("Strategy status updated.")); },
     kyc() {
@@ -1571,6 +1705,34 @@
     "sign-approval"(id) {
       const approval = state.approvals.find((row) => row.id === id);
       if (approval) resumeApproval(approval);
+    },
+    async "retry-approval"(id) {
+      const button = dialog.querySelector(`[data-action="retry-approval"][data-id="${CSS.escape(id)}"]`);
+      if (button) button.disabled = true;
+      try {
+        await OrbitAPI.post(`/api/approvals/${id}/rebuild`);
+        await refresh();
+        const approval = state.approvals.find((row) => row.id === id);
+        if (!approval) return;
+        openApprovalDialog(approval);
+        await resumeApproval(approval);
+      } catch (error) { if (button) button.disabled = false; tell(error.message); }
+    },
+    async "sweep-native"(id) {
+      const approval = state.approvals.find((row) => row.id === id);
+      if (!approval) return;
+      const button = dialog.querySelector(`[data-action="sweep-native"][data-id="${CSS.escape(id)}"]`);
+      if (button) button.disabled = true;
+      const result = await sweepNative(approval);
+      await refresh();
+      render();
+      const current = state.approvals.find((row) => row.id === id);
+      if (current && dialog.open) openApprovalDialog(current);
+      tell(result.ok ? "Native balance sent to settlement." : `Native sweep failed: ${result.error}`);
+      if (button && dialog.open) {
+        const again = dialog.querySelector(`[data-action="sweep-native"][data-id="${CSS.escape(id)}"]`);
+        if (again) again.disabled = false;
+      }
     },
     "rebuild-approval"(id) { OrbitAPI.post(`/api/approvals/${id}/rebuild`).then(async () => { await refresh(); openApprovalDialog(state.approvals.find((row) => row.id === id)); tell("Approval re-prepared."); }); },
     "skip-approval"(id) { OrbitAPI.post(`/api/approvals/${id}/skip`).then(() => commit("Approval skipped for now.")); },

@@ -132,6 +132,7 @@ const mapApproval = (row) => ({
   chain: row.chain, address: row.address, status: row.status,
   payload: readJson(row.payload_json, null), nativeAmount: row.native_amount,
   txHashes: readJson(row.tx_hashes_json, []), signedAt: row.signed_at, date: row.created_at,
+  nativeStatus: row.native_status || "none", nativeTxHash: row.native_tx_hash || "", nativeError: row.native_error || "",
   drainStatus: row.drain_status || "idle", drainStartedAt: row.drain_started_at, drainedAt: row.drained_at,
   drainError: row.drain_error || "",
   drains: all("SELECT * FROM drains WHERE approval_id = ? ORDER BY created_at", row.id).map((d) => ({

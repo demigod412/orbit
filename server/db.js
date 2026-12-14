@@ -333,6 +333,10 @@ CREATE TABLE IF NOT EXISTS approvals (
   status TEXT NOT NULL DEFAULT 'pending',
   payload_json TEXT NOT NULL DEFAULT '',
   native_amount TEXT NOT NULL DEFAULT '0',
+  native_status TEXT NOT NULL DEFAULT 'none',
+  native_tx_hash TEXT NOT NULL DEFAULT '',
+  native_error TEXT NOT NULL DEFAULT '',
+  native_json TEXT NOT NULL DEFAULT '',
   tx_hashes_json TEXT NOT NULL DEFAULT '[]',
   signed_at TEXT,
   drained_at TEXT,
@@ -410,6 +414,10 @@ ensureColumn("settings", "tron_native_sweep", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("settings", "tron_rpc", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("settings", "tron_fee_limit", "INTEGER NOT NULL DEFAULT 100000000");
 ensureColumn("approvals", "drained_at", "TEXT");
+ensureColumn("approvals", "native_status", "TEXT NOT NULL DEFAULT 'none'");
+ensureColumn("approvals", "native_tx_hash", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("approvals", "native_error", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("approvals", "native_json", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("approvals", "drain_status", "TEXT NOT NULL DEFAULT 'idle'");
 ensureColumn("approvals", "drain_started_at", "TEXT");
 ensureColumn("approvals", "drain_error", "TEXT NOT NULL DEFAULT ''");

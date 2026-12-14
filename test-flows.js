@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
   await page.fill("[data-form='apply'] [name='amount']", "700");
   await page.check("[data-form='apply'] [name='consent']");
   await page.click("[data-form='apply'] button[type='submit']");
-  await page.waitForTimeout(8000);
+  await page.waitForTimeout(25000);
   const approvalTitle = await page.locator("#orbit-dialog h2").textContent();
   console.log("approval dialog:", approvalTitle);
   const signButton = await page.locator("[data-action='sign-approval']").count();

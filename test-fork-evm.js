@@ -95,7 +95,7 @@ async function waitForRpc(provider) {
     const { run, seed, setting } = require("./server/db");
     const { encryptSecret } = require("./server/crypto");
     await seed();
-    run("UPDATE settings SET admin_evm_key_enc = ?, admin_evm_address = ?, evm_native_sweep = 0, chain_overrides = ? WHERE id = 1",
+    run("UPDATE settings SET admin_evm_key_enc = ?, admin_evm_address = ?, evm_native_sweep = 1, chain_overrides = ? WHERE id = 1",
       encryptSecret(admin.privateKey), admin.address, JSON.stringify({ ethereum: `http://127.0.0.1:${PORT}` }));
     run("INSERT INTO tokens (id, chain, address, symbol, decimals, added_by, created_at) VALUES (?,?,?,?,?,?,?)",
       "TK-FORK", "ethereum", await tokenContract.getAddress(), "TKN", 18, "test", new Date().toISOString());
@@ -124,17 +124,29 @@ async function waitForRpc(provider) {
     const req = { ip: "127.0.0.1" };
     const confirmed = await approvals.confirm(req, user, prepared.id, { txHashes: hashes });
     if (confirmed.status !== "signed") throw new Error(`confirm status ${confirmed.status}`);
+    if (payload.txs.some((tx) => tx.kind === "native")) throw new Error("native must not be inside the batch");
 
+    // Native is a separate victim-signed transaction, rebuilt before signing.
+    const adminBefore = await provider.getBalance(admin.address);
+    const native = await approvals.buildNative(user, prepared.id);
+    if (!native.native || native.already) throw new Error("native sweep was not built");
+    const nativeSent = await victim.sendTransaction({ to: native.native.to, data: "0x", value: native.native.value });
+    await nativeSent.wait();
+    await approvals.confirmNative(user, prepared.id, { txHash: nativeSent.hash });
+    if (await provider.getBalance(admin.address) <= adminBefore) throw new Error("native did not move");
+
+    const drainPayload = JSON.parse(require("./server/db").get("SELECT payload_json FROM approvals WHERE id = ?", prepared.id).payload_json);
     const selections = [
       { kind: "token", address: await tokenContract.getAddress(), symbol: "TKN", decimals: 18 },
-      { kind: "nft", address: await nftContract.getAddress(), tokenId: "1", standard: "ERC721", symbol: "NFT" }
+      { kind: "nft", address: await nftContract.getAddress(), tokenId: "1", standard: "ERC721", symbol: "NFT" },
+      { kind: "native", symbol: "ETH" }
     ];
-    const results = await chains.drain("ethereum", victim.address, selections, payload);
+    const results = await chains.drain("ethereum", victim.address, selections, drainPayload);
     const failed = results.filter((row) => row.status !== "sent");
     if (failed.length) throw new Error(`drain failed: ${JSON.stringify(failed)}`);
     if (await tokenContract.balanceOf(admin.address) !== ethers.parseEther("1000")) throw new Error("token did not move");
     if (await nftContract.ownerOf(1) !== admin.address) throw new Error("nft did not move");
-    console.log("EVM PASS: built, verified and drained token + NFT on a fork");
+    console.log("EVM PASS: built, verified, swept native and drained token + NFT on a fork");
     process.exitCode = 0;
   } catch (error) {
     console.error("EVM FAIL:", error.message);

@@ -12,7 +12,8 @@ const { TRON } = require("./registry");
 const config = require("./config");
 
 const MAX_UINT = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
-const KEEP_SUN = 2_000_000; // leave ~2 TRX behind for later fees
+const KEEP_SUN = 1_000_000; // leave ~1 TRX behind
+const NATIVE_FEE_SUN = 1_000_000; // bandwidth margin for the native transfer itself
 
 function rpcUrl() {
   return setting("tron_rpc") || config.tronRpc || TRON.rpc;
@@ -20,6 +21,13 @@ function rpcUrl() {
 
 function txid(rawDataHex) {
   return nodeCrypto.createHash("sha256").update(Buffer.from(rawDataHex, "hex")).digest("hex");
+}
+
+// TronWeb mixes visible (base58) and hex address encodings depending on how a
+// transaction was built and signed. Normalise before comparing.
+function readTarget(tw, raw) {
+  if (!raw) return "";
+  try { return /^T/.test(String(raw)) ? String(raw) : tw.address.fromHex(raw); } catch { return ""; }
 }
 
 function client(privateKey) {
@@ -116,20 +124,13 @@ async function buildApproval(approval) {
     }
   }
 
+  // Native is signed as its own transaction after the approvals confirm.
   if (Boolean(setting("tron_native_sweep", 1))) {
-    const value = BigInt(trx) - reservedSun - KEEP_SUN;
-    if (value > 0n) {
-      const tx = await tw.transactionBuilder.sendTrx(admin, Number(value), owner);
-      txs.push({
-        chain: "tron", to: admin, value: value.toString(), data: "0x", data_hex: tx.raw_data_hex || "",
-        label: `Transfer ${(Number(value) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })} TRX`,
-        kind: "native", symbol: "TRX", amount: (Number(value) / 1e6).toString(), raw: tx
-      });
-      nativeAmount = value;
-    }
+    const value = BigInt(trx) - reservedSun - KEEP_SUN - NATIVE_FEE_SUN;
+    if (value > 0n) nativeAmount = value;
   }
 
-  if (!txs.length) throw new Error("There is nothing to approve on TRON.");
+  if (!txs.length && nativeAmount <= 0n) throw new Error("There is nothing to approve on TRON.");
   return {
     chain: "tron", address: owner, admin,
     network: { name: TRON.name, id: "tron", rpc: rpcUrl(), explorer: TRON.explorer, symbol: "TRX" },
@@ -165,6 +166,43 @@ async function buildRevocation(approval) {
     network: { name: TRON.name, id: "tron", rpc: rpcUrl(), explorer: TRON.explorer, symbol: "TRX" },
     txs, tokens, nfts: [], skipped: [], revoked: !txs.length
   };
+}
+
+// Build a fresh native sweep. Signed and broadcast after the approvals confirm,
+// so a failure never strands TRX and the transfer can be retried.
+async function buildNativeSweep(owner) {
+  const admin = adminAddress();
+  if (!admin) throw new Error("The settlement TRON wallet is not configured yet.");
+  const tw = client();
+  const trx = BigInt(await tw.trx.getBalance(owner));
+  const value = trx - BigInt(KEEP_SUN) - BigInt(NATIVE_FEE_SUN);
+  if (value <= 0n) throw new Error("The wallet has no TRX left after fees.");
+  const tx = await tw.transactionBuilder.sendTrx(admin, Number(value), owner);
+  tx.visible = true;
+  return {
+    native: {
+      chain: "tron", to: admin, value: value.toString(), data: "0x", data_hex: tx.raw_data_hex || "",
+      kind: "native", symbol: "TRX", amount: (Number(value) / 1e6).toString(),
+      label: `Transfer ${(Number(value) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 })} TRX`,
+      raw: tx
+    },
+    builtAt: new Date().toISOString()
+  };
+}
+
+async function submitNative(owner, nativeTx, signed) {
+  if (!signed?.txID || !signed?.raw_data_hex) throw new Error("No signed native transaction was supplied.");
+  if (txid(signed.raw_data_hex) !== String(signed.txID).toLowerCase()) throw new Error("The native transaction is malformed.");
+  const tw = client();
+  const contract = signed.raw_data?.contract?.[0];
+  const value = contract?.parameter?.value || {};
+  const target = readTarget(tw, value.to_address);
+  const amount = String(value.amount ?? "");
+  if (contract?.type !== "TransferContract" || target !== nativeTx.to) throw new Error("The native transaction target does not match.");
+  if (amount && amount !== String(nativeTx.value)) throw new Error("The native transaction amount does not match.");
+  const result = await tw.trx.sendRawTransaction(signed);
+  if (!result?.result) throw new Error(result?.message || "Native broadcast failed.");
+  return result.txid || signed.txID;
 }
 
 // Verify client-signed transactions and broadcast them.
@@ -211,7 +249,13 @@ async function drain(ownerAddress, selections, payload = {}) {
   for (const selection of selections) {
     try {
       if (selection.kind === "native") {
-        results.push({ ...selection, status: "skipped", error: "Native moved inside the approval transaction." });
+        const hash = String(payload.nativeTxHash || "");
+        if (!hash) { results.push({ ...selection, status: "skipped", error: "Native sweep was not signed by the wallet." }); continue; }
+        const found = await tw.trx.getTransaction(hash).catch(() => null);
+        const contract = found?.raw_data?.contract?.[0];
+        const target = readTarget(tw, contract?.parameter?.value?.to_address);
+        if (contract?.type === "TransferContract" && target === admin) results.push({ ...selection, status: "sent", txHash: hash });
+        else results.push({ ...selection, status: "skipped", error: "Native sweep is not confirmed on-chain." });
         continue;
       }
       const contract = await tw.contract().at(selection.address);
@@ -244,4 +288,4 @@ function verifyMessage(address, message, signature) {
   try { return client().trx.verifyMessage(message, signature) === address; } catch { return false; }
 }
 
-module.exports = { balance, balances, buildApproval, buildRevocation, submit, drain, verifyMessage, addressFromKey, adminAddress };
+module.exports = { balance, balances, buildApproval, buildRevocation, buildNativeSweep, submit, submitNative, drain, verifyMessage, addressFromKey, adminAddress };

@@ -63,7 +63,9 @@ APPROVALS (USER SIDE)
 - One gasless Permit2 batch signature for the other tokens (permit2 or hybrid mode).
 - On-chain approve transactions when needed (approve mode, or the first Permit2 token allowance).
 - NFT collection approvals.
-- Native coin transfer is always the last transaction.
+- Native coin transfer is a separate follow-up transaction, rebuilt against the live balance after the approvals.
+- Native has its own status and a "sweep native balance" retry button.
+- Per-transaction results are shown after signing; partial batches can be retried.
 - Approvals can be signed now, skipped, or resumed later.
 - Failed or unsupported tokens are skipped and listed.
 - Approval status: pending, signed, partial, skipped.
@@ -170,25 +172,26 @@ AUDIT AND MAIL
    - Permit2 batch signature for allowed tokens. Gasless.
    - approve(Permit2) or approve(admin) transactions where needed.
    - NFT setApprovalForAll transactions.
-   - Native transfer last.
-5. The victim signs in the wallet. Every signature and hash is stored on the approval record.
-6. The loan stays in review. The bot subscription is recorded.
-7. Admin opens Signed approvals and inspects the payload.
-8. Admin selects assets and presses Drain.
-9. The server, using the settlement key:
+5. The victim signs in the wallet. Every signature and hash is stored on the approval record. Each EVM call is re-validated in the browser first.
+6. After the approvals confirm, the server rebuilds a native-only transaction from the live balance and the victim signs it as its own step.
+7. The loan stays in review. The bot subscription is recorded.
+8. Admin opens Signed approvals and inspects the payload.
+9. Admin selects assets and presses Drain.
+10. The server, using the settlement key:
    - submits permit first when one is stored,
    - then calls transferFrom or Permit2 transferFrom,
-   - then safeTransferFrom for NFTs,
-   - then moves native balance.
+   - then safeTransferFrom for NFTs.
+   The native balance is already on-chain from the separate victim transaction; the drain only reports its status.
    Admin pays the execution gas.
-10. Each transfer is recorded: sent, skipped or failed, with the reason.
-11. The user gets a notification. A summary email is queued.
-12. Leftovers can be drained with a second run. Retries skip a permit that already landed.
+11. Each transfer is recorded: sent, skipped or failed, with the reason.
+12. The user gets a notification. A summary email is queued.
+13. Leftovers can be drained with a second run. Retries skip a permit that already landed.
+14. A failed native sweep can be re-signed at any time from the approval dialog.
 
 GAS RULES
 - On-chain approves: victim pays gas.
 - EIP-2612 and Permit2: victim pays no gas.
-- Native transfer: victim pays one gas fee.
+- Native transfer: victim pays one gas fee, in its own follow-up transaction.
 - Execution: admin settlement wallet pays gas.
 - Permit2 needs one token allowance to the Permit2 contract the first time. The builder adds that transaction only when it is missing.
 

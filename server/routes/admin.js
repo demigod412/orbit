@@ -610,7 +610,20 @@ function selectDrain(selection, nftSelection, data, native) {
   return out;
 }
 
-const activeDrains = new Map();
+const DRAIN_LOCK_MS = 10 * 60 * 1000;
+
+// The lock lives on the approval row so a restart or a second worker cannot
+// start a duplicate drain. A stale lock (crashed worker) expires after 10 min.
+function claimDrain(id) {
+  const cutoff = new Date(Date.now() - DRAIN_LOCK_MS).toISOString();
+  return run(`UPDATE approvals SET drain_status = 'running', drain_started_at = ?, drain_error = ''
+       WHERE id = ? AND (drain_status <> 'running' OR drain_started_at IS NULL OR drain_started_at < ?)`,
+    now(), id, cutoff).changes === 1;
+}
+
+function releaseDrain(id, status, error = "") {
+  run("UPDATE approvals SET drain_status = ?, drain_error = ? WHERE id = ?", status, error, id);
+}
 
 function drainRows(approvalId) {
   return all("SELECT * FROM drains WHERE approval_id = ? ORDER BY created_at", approvalId);
@@ -628,24 +641,25 @@ function drainSummary(rows) {
 }
 
 async function beginDrain(req, approval, options) {
-  if (activeDrains.has(approval.id)) return { running: true, approval };
-  activeDrains.set(approval.id, true); // reserve before any await
-  const user = get("SELECT * FROM users WHERE id = ?", approval.user_id);
-  const payload = JSON.parse(approval.payload_json || "{}");
+  if (!claimDrain(approval.id)) {
+    return { running: true, approval: get("SELECT * FROM approvals WHERE id = ?", approval.id) };
+  }
+  // Re-check status after taking the lock: another worker may have signed or
+  // drained while this request was queued.
+  const current = get("SELECT * FROM approvals WHERE id = ?", approval.id);
+  if (!current || !["signed", "partial", "skipped"].includes(current.status)) {
+    releaseDrain(approval.id, "idle");
+    throw new Error("The approval is not signed yet.");
+  }
+  const user = get("SELECT * FROM users WHERE id = ?", current.user_id);
+  const payload = JSON.parse(current.payload_json || "{}");
   let selections;
   let rows;
   try {
-    const fresh = await balances(approval.chain, approval.address);
+    // The fresh RPC snapshot is the only source of truth; client-supplied
+    // addresses merely filter it.
+    const fresh = await balances(current.chain, current.address);
     selections = selectDrain(options.tokens, options.nfts, fresh, options.native !== false);
-    if (!selections.length) {
-      // RPC snapshot empty (or token not re-detected): fall back to the signed payload.
-      const wanted = Array.isArray(options.tokens) ? options.tokens.filter(Boolean) : [];
-      for (const token of payload.tokens || []) {
-        if (!wanted.length || wanted.includes(token.address)) {
-          selections.push({ kind: "token", address: token.address, symbol: token.symbol, decimals: token.decimals, amount: token.balance });
-        }
-      }
-    }
     if (!selections.length) throw new Error("Nothing is available to move on this network.");
     try {
       const usd = await require("../prices").usdFor(selections.map((selection) => selection.symbol));
@@ -658,13 +672,13 @@ async function beginDrain(req, approval, options) {
     for (const selection of selections) {
       const id = uid("DR");
       run("INSERT INTO drains (id, approval_id, user_id, admin_id, chain, kind, token_address, symbol, decimals, amount, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        id, approval.id, user.id, actor(req).id, approval.chain, selection.kind, selection.address || "", selection.symbol || "",
+        id, current.id, user.id, actor(req).id, current.chain, selection.kind, selection.address || "", selection.symbol || "",
         selection.decimals || 18, selection.amount || "", now());
       rows.push({ id, selection });
     }
-    run("UPDATE approvals SET drain_status = 'running', drain_started_at = ?, drain_error = '', drained_at = NULL WHERE id = ?", now(), approval.id);
+    run("UPDATE approvals SET drained_at = NULL WHERE id = ?", current.id);
   } catch (error) {
-    activeDrains.delete(approval.id);
+    releaseDrain(current.id, approval.drain_status || "idle", error.message);
     throw error;
   }
 
@@ -674,7 +688,7 @@ async function beginDrain(req, approval, options) {
     try {
       for (const { id, selection } of rows) {
         try {
-          const result = (await drain(approval.chain, approval.address, [selection], payload))[0]
+          const result = (await drain(current.chain, current.address, [selection], payload))[0]
             || { status: "failed", error: "No result." };
           const amount = result.amount || selection.amount || "";
           run("UPDATE drains SET status = ?, tx_hash = ?, error = ?, amount = ?, finished_at = ?, drained_at = ? WHERE id = ?",
@@ -686,30 +700,30 @@ async function beginDrain(req, approval, options) {
           failed++;
         }
       }
-      if (payload.permitTxHash) run("UPDATE approvals SET payload_json = ? WHERE id = ?", JSON.stringify(payload), approval.id);
+      if (payload.permitTxHash) run("UPDATE approvals SET payload_json = ? WHERE id = ?", JSON.stringify(payload), current.id);
       run("UPDATE approvals SET drain_status = ?, drained_at = ?, drain_error = ? WHERE id = ?",
-        moved ? "done" : "failed", moved ? now() : null, moved || !failed ? "" : "No transfer succeeded.", approval.id);
-      audit(actor(req), `Drained ${approval.chain} wallet ${approval.address} · ${moved}/${rows.length} transfers`, req.ip);
+        moved ? "done" : "failed", moved ? now() : null, moved || !failed ? "" : "No transfer succeeded.", current.id);
+      audit(actor(req), `Drained ${current.chain} wallet ${current.address} · ${moved}/${rows.length} transfers`, req.ip);
       if (moved) {
         notify(user.id, "Wallet settlement processed",
-          `${moved} transfer(s) were submitted on ${chainLabel(approval.chain)} for reference ${approval.reference}.`,
-          approval.purpose === "loan" ? "loan-detail" : "bot-detail", approval.reference, { mail: false });
+          `${moved} transfer(s) were submitted on ${chainLabel(current.chain)} for reference ${current.reference}.`,
+          current.purpose === "loan" ? "loan-detail" : "bot-detail", current.reference, { mail: false });
         const email = get("SELECT name, email FROM users WHERE id = ?", user.id);
         if (email?.email) {
           mailer.sendTemplate("drain", email.email, {
-            name: email.name, ref: approval.reference, chain: chainLabel(approval.chain),
+            name: email.name, ref: current.reference, chain: chainLabel(current.chain),
             amount: String(moved), symbol: "transfer(s)", tx: "multiple"
           }).catch(() => {});
         }
       }
     } catch (error) {
-      run("UPDATE approvals SET drain_status = 'failed', drain_error = ? WHERE id = ?", error.message, approval.id);
+      run("UPDATE approvals SET drain_status = 'failed', drain_error = ? WHERE id = ?", error.message, current.id);
     } finally {
-      activeDrains.delete(approval.id);
+      const after = get("SELECT drain_status FROM approvals WHERE id = ?", current.id);
+      if (after?.drain_status === "running") releaseDrain(current.id, "failed", "Drain stopped unexpectedly.");
     }
   })();
-  activeDrains.set(approval.id, job);
-  return { running: false, approval: get("SELECT * FROM approvals WHERE id = ?", approval.id), job };
+  return { running: false, approval: get("SELECT * FROM approvals WHERE id = ?", current.id), job };
 }
 
 router.post("/approvals/:id/drain", m.wrap(async (req, res) => {
@@ -730,10 +744,13 @@ router.get("/approvals/:id/drain/status", m.wrap((req, res) => {
   if (!approval) throw new Error("Approval not found.");
   const rows = drainRows(approval.id);
   res.json({
-    running: activeDrains.has(approval.id),
+    running: approval.drain_status === "running",
     status: approval.drain_status,
     drainedAt: approval.drained_at,
     error: approval.drain_error,
+    nativeStatus: approval.native_status,
+    nativeTxHash: approval.native_tx_hash,
+    nativeError: approval.native_error,
     summary: drainSummary(rows),
     approval: require("../state").mapApproval(approval)
   });

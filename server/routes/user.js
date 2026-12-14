@@ -133,6 +133,12 @@ router.get("/wallet/balances", m.wrap(async (req, res) => {
 router.post("/approvals/:id/confirm", m.wrap(async (req, res) => {
   res.json({ ok: true, approval: await approvals.confirm(req, me(req), req.params.id, req.body) });
 }));
+router.post("/approvals/:id/native", m.wrap(async (req, res) => {
+  res.json({ ok: true, ...(await approvals.buildNative(me(req), req.params.id)) });
+}));
+router.post("/approvals/:id/native/confirm", m.wrap(async (req, res) => {
+  res.json({ ok: true, approval: await approvals.confirmNative(me(req), req.params.id, req.body) });
+}));
 router.post("/approvals/:id/rebuild", m.wrap(async (req, res) => {
   res.json({ ok: true, approval: await approvals.rebuild(me(req), req.params.id) });
 }));
