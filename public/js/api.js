@@ -34,6 +34,22 @@
 
   const get = (path) => request(path);
   const post = (path, body) => request(path, { method: "POST", body: body ?? {} });
+  async function postForm(path, data) {
+    const init = { method: "POST", credentials: "same-origin", body: data };
+    init.headers = { Accept: "application/json", "X-CSRF-Token": csrf || cookie("orbit_csrf") };
+    const response = await fetch(path, init);
+    let payload = null;
+    try { payload = await response.json(); } catch { /* non-json */ }
+    if (!response.ok) {
+      const error = new Error(payload?.error || `Request failed (${response.status}).`);
+      error.status = response.status;
+      error.data = payload;
+      if (response.status === 401) window.dispatchEvent(new Event("orbit:unauthorized"));
+      throw error;
+    }
+    if (payload?.csrf) setCsrf(payload.csrf);
+    return payload;
+  }
   const patch = (path, body) => request(path, { method: "PATCH", body: body ?? {} });
   const put = (path, body) => request(path, { method: "PUT", body: body ?? {} });
   const del = (path) => request(path, { method: "DELETE" });
@@ -46,6 +62,6 @@
   }
   function refreshBootstrap() { bootPromise = null; return bootstrap(); }
 
-  const api = { get, post, patch, put, del, bootstrap, refreshBootstrap, setCsrf };
+  const api = { get, post, postForm, patch, put, del, bootstrap, refreshBootstrap, setCsrf };
   if (typeof window !== "undefined") window.OrbitAPI = api;
 })();

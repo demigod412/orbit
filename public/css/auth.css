@@ -22,3 +22,7 @@
 .auth-foot { text-align: center; padding: 22px; color: #8d81a4; font-size: .76rem; }
 .auth-foot a { color: #b9a4d9; }
 .auth-site .site-header { background: transparent; }
+/* Positioned off-canvas rather than display:none so bots that skip hidden elements fill it. */
+.auth-honeypot { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+[data-captcha]:empty { display: none; }
+[data-captcha] iframe { max-width: 100%; }

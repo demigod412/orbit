@@ -6,13 +6,15 @@
     { id: "trust", name: "Trust Wallet", chain: "evm", domains: ["com.trustwallet.app", "com.trustwallet"], flag: "isTrust" },
     { id: "coinbase", name: "Coinbase Wallet", chain: "evm", domains: ["com.coinbase.wallet", "com.coinbase"], flag: "isCoinbaseWallet" },
     { id: "binance", name: "Binance Wallet", chain: "evm", domains: ["com.binance", "com.binance.wallet"], flag: "isBinance" },
+    { id: "okx", name: "OKX Wallet", chain: "evm", domains: ["com.okex.wallet", "com.okx.wallet"], flag: "isOkxWallet" },
+    { id: "rabby", name: "Rabby", chain: "evm", domains: ["io.rabby"], flag: "isRabby" },
+    { id: "brave", name: "Brave Wallet", chain: "evm", domains: ["com.brave.wallet"], flag: "isBraveWallet" },
     { id: "phantom", name: "Phantom", chain: "solana" },
     { id: "solflare", name: "Solflare", chain: "solana" },
-    { id: "backpack", name: "Backpack", chain: "solana" },
-    { id: "tronlink", name: "TronLink", chain: "tron" }
+    { id: "backpack", name: "Backpack", chain: "solana" }
   ];
-  const labels = { evm: "EVM", solana: "Solana", tron: "TRON" };
-  const symbols = ["BTC", "ETH", "SOL", "BNB", "LTC", "POL", "TRX", "JUP", "BONK", "WIF", "PYTH", "JTO", "RAY", "RENDER", "USDC", "USDT"];
+  const labels = { evm: "EVM", solana: "Solana" };
+  const symbols = ["BTC", "ETH", "SOL", "BNB", "LTC", "POL", "JUP", "BONK", "WIF", "PYTH", "JTO", "RAY", "RENDER", "USDC", "USDT"];
   const markets = symbols.filter((symbol) => !["USDC", "USDT"].includes(symbol)).map((symbol) => `${symbol}/USDC`).concat("USDT/USDC");
   const sessionKey = "orbit-wallet-selection";
   const announced = new Map();
@@ -144,12 +146,17 @@
       const sun = await tw.trx.getBalance(address);
       return { units: sun / 1e6, asset: "TRX", network: "TRON mainnet", checkedAt, history: [] };
     }
-    if (chainId !== "0x1") throw new Error("Switch your wallet to Ethereum Mainnet, then reconnect to check eligibility.");
-    const [balance, outgoing] = await Promise.all([
-      provider.request({ method: "eth_getBalance", params: [address, "latest"] }),
-      provider.request({ method: "eth_getTransactionCount", params: [address, "latest"] })
-    ]);
-    return { units: Number(BigInt(balance)) / 1e18, asset: "ETH", network: "Ethereum Mainnet", checkedAt, outgoing: Number(BigInt(outgoing)) };
+    const id = Number(BigInt(chainId || "0x1"));
+    const meta = chainsConfig.evm.find((entry) => entry.id === id);
+    const balance = await provider.request({ method: "eth_getBalance", params: [address, "latest"] });
+    const signer = Number.isInteger(id) && id === 1
+      ? await provider.request({ method: "eth_getTransactionCount", params: [address, "latest"] }).catch(() => null)
+      : null;
+    return {
+      units: Number(BigInt(balance)) / 1e18, asset: meta?.symbol || "ETH",
+      network: meta ? `${meta.name} mainnet` : "Unknown network", checkedAt,
+      ...(signer !== null ? { outgoing: Number(BigInt(signer)) } : {})
+    };
   }
 
   const walletDialog = document.createElement("dialog");
@@ -161,12 +168,19 @@
       <img src="wallets/${id}.png" width="36" height="36" alt=""><span><strong>${name}</strong><small>${labels[chain]}</small></span>
       <span class="wallet-option-status"></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`).join("")}</div>
     <div data-wc-slot></div>
+    <div data-connected-slot></div>
     <p class="wallet-picker-feedback" role="status" aria-live="polite" hidden></p>`;
   document.body.append(walletDialog);
 
   let wcProject = "";
   let wcLoader = null;
-  try { fetch("/api/config").then((response) => response.json()).then((data) => { wcProject = data.walletConnect || ""; renderExtras(); }).catch(() => {}); } catch { /* ignore */ }
+  let chainsConfig = { evm: [], solana: false, tron: false };
+  const configReady = fetch("/api/config").then((response) => response.json()).then((data) => {
+    wcProject = data.walletConnect || "";
+    chainsConfig = data.chains || chainsConfig;
+    renderExtras();
+  }).catch(() => {});
+  try { void configReady; } catch { /* ignore */ }
 
   function renderExtras() {
     const slot = walletDialog.querySelector("[data-wc-slot]");
@@ -195,22 +209,121 @@
   }
   let handler;
   let attempt = 0;
+  let panelMode = false;
+  let onDisconnect = null;
+  let connected = null;
 
   function refreshButtons() {
     if (!walletDialog?.open) return;
     for (const entry of walletDialog.querySelectorAll("[data-wallet-choice]")) {
       const choice = choices.find(({ id }) => id === entry.dataset.walletChoice);
       if (!choice) continue;
-      entry.querySelector(".wallet-option-status").textContent = choice.unsupported ? "Network unavailable" : findProvider(choice) ? "Detected" : "Install required";
+      const status = entry.querySelector(".wallet-option-status");
+      if (connected) continue;
+      status.textContent = findProvider(choice) ? "Detected" : "Not detected";
     }
   }
 
-  function open(onConnect, note = "Choose your browser wallet to share your public address.") {
+  function shortAddress(value) {
+    return value.length > 12 ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+  }
+
+  function explorerLink() {
+    if (!connected) return "";
+    if (connected.chain === "solana") return `https://solscan.io/account/${connected.address}`;
+    const id = Number(BigInt(connected.chainId || "0x0"));
+    const chain = chainsConfig.evm.find((entry) => entry.id === id);
+    return chain?.explorer ? `${chain.explorer}/address/${connected.address}` : "";
+  }
+
+  function chainFor() {
+    if (!connected || connected.chain === "solana") return null;
+    const id = Number(BigInt(connected.chainId || "0x0"));
+    return chainsConfig.evm.find((entry) => entry.id === id) || null;
+  }
+
+  function hideConnected() {
+    connected = null;
+    walletDialog.querySelector("[data-connected-slot]").innerHTML = "";
+    walletDialog.querySelector(".wallet-picker-options").hidden = false;
+    walletDialog.removeAttribute("data-wrong-network");
+    refreshButtons();
+  }
+
+  async function balanceFor(connection) {
+    try {
+      if (connection.chain === "solana") {
+        const balance = await solanaRead("getBalance", [connection.address, { commitment: "confirmed" }]);
+        return `${(balance.value / 1e9).toLocaleString("en-US", { maximumSignificantDigits: 7 })} SOL`;
+      }
+      const value = await connection.provider.request({ method: "eth_getBalance", params: [connection.address, "latest"] });
+      return `${(Number(BigInt(value)) / 1e18).toLocaleString("en-US", { maximumSignificantDigits: 7 })} ${chainFor()?.symbol || "ETH"}`;
+    } catch { return "Unavailable"; }
+  }
+
+  async function renderConnected(connection) {
+    connected = connection;
+    const slot = walletDialog.querySelector("[data-connected-slot]");
+    walletDialog.querySelector(".wallet-picker-options").hidden = true;
+    const chain = chainFor();
+    const wrong = connection.chain === "evm" && !chain;
+    walletDialog.toggleAttribute("data-wrong-network", wrong);
+    const explorer = explorerLink();
+    slot.innerHTML = `<div class="wallet-connected">
+      <p class="wallet-connected-label">Connected${chain ? ` · ${chain.name}` : connection.chain === "solana" ? " · Solana" : ""}</p>
+      <div class="wallet-connected-address"><span title="${connection.address}">${shortAddress(connection.address)}</span>
+        <button type="button" data-wallet-copy>Copy</button>
+        ${explorer ? `<a href="${explorer}" target="_blank" rel="noopener">Explorer</a>` : ""}
+      </div>
+      <p class="wallet-connected-balance" data-wallet-balance>Balance: reading…</p>
+      ${wrong ? `<p class="wallet-connected-warn">This network is not enabled. Switch to continue.</p>` : ""}
+      ${connection.chain === "evm" ? `<div class="wallet-connected-switch">
+        <label>Network <select data-wallet-network>${chainsConfig.evm.map((entry) =>
+          `<option value="${entry.id}"${entry.id === chain?.id ? " selected" : ""}>${entry.name}</option>`).join("")}</select></label>
+        <button type="button" data-wallet-switch${wrong ? " class=\"is-primary\"" : ""}>Switch network</button>
+      </div>` : ""}
+      <div class="wallet-connected-actions">
+        <button type="button" data-wallet-done class="is-primary">Continue</button>
+        <button type="button" data-wallet-disconnect>Disconnect</button>
+      </div>
+    </div>`;
+    slot.querySelector("[data-wallet-balance]").textContent = `Balance: ${await balanceFor(connection)}`;
+  }
+
+  async function switchNetwork(id) {
+    const target = chainsConfig.evm.find((entry) => entry.id === Number(id));
+    if (!target || !connected) return;
+    const feedback = walletDialog.querySelector(".wallet-picker-feedback");
+    try {
+      const params = [{ chainId: `0x${target.id.toString(16)}` }];
+      try {
+        await connected.provider.request({ method: "wallet_switchEthereumChain", params });
+      } catch (error) {
+        if (error?.code !== 4902) throw error;
+        await connected.provider.request({
+          method: "wallet_addEthereumChain",
+          params: [{ chainId: `0x${target.id.toString(16)}`, chainName: target.name, nativeCurrency: { name: target.symbol, symbol: target.symbol, decimals: 18 }, rpcUrls: [target.rpc || ""], blockExplorerUrls: [target.explorer] }]
+        });
+      }
+      connected.chainId = `0x${target.id.toString(16)}`;
+      await handler(connected);
+      await renderConnected(connected);
+      feedback.textContent = `${target.name} selected.`;
+    } catch (error) {
+      feedback.hidden = false;
+      feedback.textContent = error?.code === 4001 ? "Network switch was declined." : error.message || "Could not switch network.";
+    }
+  }
+
+  function open(onConnect, note = "Choose your browser wallet to share your public address.", options = {}) {
     handler = onConnect;
+    panelMode = Boolean(options.panel);
+    onDisconnect = options.onDisconnect || null;
     attempt++;
     walletDialog.querySelector("#wallet-picker-note").textContent = note;
     walletDialog.querySelector(".wallet-picker-feedback").hidden = true;
     walletDialog.removeAttribute("aria-busy");
+    hideConnected();
     if (!walletDialog.open) walletDialog.showModal();
     window.dispatchEvent(new Event("eip6963:requestProvider"));
     refreshButtons();
@@ -218,6 +331,28 @@
 
   walletDialog.querySelector("[data-wallet-close]").addEventListener("click", () => walletDialog.close());
   walletDialog.addEventListener("close", () => { attempt++; });
+
+  walletDialog.addEventListener("click", async (event) => {
+    if (event.target.closest("[data-wallet-copy]") && connected) {
+      const feedback = walletDialog.querySelector(".wallet-picker-feedback");
+      try { await navigator.clipboard.writeText(connected.address); feedback.hidden = false; feedback.textContent = "Address copied."; }
+      catch { feedback.hidden = false; feedback.textContent = `Copy failed. The address is ${connected.address}.`; }
+      return;
+    }
+    if (event.target.closest("[data-wallet-done]")) { walletDialog.close(); return; }
+    if (event.target.closest("[data-wallet-switch]")) {
+      await switchNetwork(walletDialog.querySelector("[data-wallet-network]").value);
+      return;
+    }
+    if (event.target.closest("[data-wallet-disconnect]") && connected) {
+      const provider = connected.provider;
+      try { await provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] }); } catch { /* optional */ }
+      remember(null);
+      hideConnected();
+      if (onDisconnect) onDisconnect();
+      return;
+    }
+  });
   walletDialog.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-wallet-choice]");
     if (!button || walletDialog.hasAttribute("aria-busy")) return;
@@ -246,22 +381,46 @@
       return;
     }
     const choice = choices.find(({ id }) => id === button.dataset.walletChoice);
+    const status = button.querySelector(".wallet-option-status");
     const request = ++attempt;
     const feedback = walletDialog.querySelector(".wallet-picker-feedback");
     feedback.hidden = false;
+    status.textContent = "Connecting…";
     feedback.textContent = `Opening ${choice.name}…`;
     walletDialog.setAttribute("aria-busy", "true");
+    const pending = setTimeout(() => { if (request === attempt) status.textContent = "Awaiting approval…"; }, 900);
     try {
+      const provider = findProvider(choice);
+      if (!provider) throw Object.assign(new Error(`${choice.name} was not detected in this browser.`), { code: "missing" });
       const connection = await connect(choice);
+      clearTimeout(pending);
       if (request !== attempt || !walletDialog.open) return;
+      status.textContent = "Detected";
       remember(choice);
-      walletDialog.close();
-      handler(connection);
+      if (panelMode) {
+        await handler(connection);
+        await renderConnected(connection);
+        feedback.hidden = true;
+      } else {
+        walletDialog.close();
+        handler(connection);
+      }
     } catch (error) {
+      clearTimeout(pending);
       if (request !== attempt || !walletDialog.open) return;
-      feedback.textContent = error.code === 4001 ? "Connection declined. Choose a wallet to try again."
-        : error.code === -32002 ? "Open your wallet to respond to the pending request."
-        : !findProvider(choice) ? error.message : "Connection could not be completed. Unlock your wallet and try again.";
+      if (error.code === 4001) {
+        status.textContent = "Rejected";
+        feedback.textContent = "Connection rejected in your wallet.";
+      } else if (error.code === -32002) {
+        status.textContent = "Awaiting approval…";
+        feedback.textContent = "Open your wallet to respond to the pending request.";
+      } else if (error.code === "missing") {
+        status.textContent = "Not detected";
+        feedback.textContent = error.message;
+      } else {
+        status.textContent = "Failed";
+        feedback.textContent = error.message || "Connection failed. Unlock your wallet and try again.";
+      }
     } finally {
       if (request === attempt) walletDialog.removeAttribute("aria-busy");
     }

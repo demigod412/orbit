@@ -47,9 +47,27 @@ const { chromium } = require("playwright");
 
   await page.evaluate(() => { location.hash = "members"; });
   await page.waitForTimeout(500);
-  await page.locator("[data-action='member-profile']").first().click();
+  await page.locator("tr", { hasText: "Alex Morgan" }).locator("[data-action='member-profile']").first().click();
   await page.waitForTimeout(500);
   console.log("profile dialog:", await page.locator("#orbit-dialog h2").textContent());
+
+  await page.locator("[data-action='record-trade']").first().click();
+  await page.waitForTimeout(400);
+  console.log("trade dialog:", await page.locator("#orbit-dialog h2").textContent());
+  await page.fill("[data-form='record-trade'] [name='pnl']", "12.50");
+  await page.click("[data-form='record-trade'] button[type='submit']");
+  await page.waitForTimeout(1200);
+  console.log("trade toast:", await page.locator("#orbit-toast").textContent());
+  console.log("trade row visible:", await page.locator("#orbit-dialog", { hasText: "12.50" }).count());
+
+  await page.locator("[data-action='generate-history']").first().click();
+  await page.waitForTimeout(400);
+  console.log("history dialog:", await page.locator("#orbit-dialog h2").textContent());
+  await page.fill("[data-form='generate-history'] [name='days']", "3");
+  await page.click("[data-form='generate-history'] button[type='submit']");
+  await page.waitForTimeout(1200);
+  console.log("history toast:", await page.locator("#orbit-toast").textContent());
+
   await page.locator("[data-action='adjust-balance'][data-id$=':credit']").first().click();
   await page.waitForTimeout(300);
   await page.fill("[data-form='adjust-balance'] [name='amount']", "25");

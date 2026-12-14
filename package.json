@@ -30,6 +30,7 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
+    "multer": "^2.5.0",
     "node-sqlite3-wasm": "^0.8.62",
     "nodemailer": "^6.9.16",
     "tronweb": "^5.3.5",

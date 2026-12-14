@@ -3,10 +3,11 @@
 const path = require("node:path");
 const express = require("express");
 const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
 const config = require("./config");
 const m = require("./middleware");
 const state = require("./state");
+const guard = require("./guard");
+const { limiters } = require("./limiters");
 const authRoutes = require("./routes/auth");
 const userRoutes = require("./routes/user");
 const adminRoutes = require("./routes/admin");
@@ -15,15 +16,28 @@ const app = express();
 app.disable("x-powered-by");
 if (config.trustProxy) app.set("trust proxy", 1);
 
+const allowedConnect = new Set(["'self'"]);
+function addOrigin(url) {
+  try { allowedConnect.add(new URL(url).origin); } catch { /* ignore */ }
+}
+for (const chain of require("./chains").enabledChains()) addOrigin(chain.rpc);
+addOrigin(require("./registry").SOLANA.rpc);
+addOrigin(require("./registry").TRON.rpc);
+allowedConnect.add("https://api.coingecko.com");
+allowedConnect.add("https://api.mainnet-beta.solana.com");
+allowedConnect.add("wss://relay.walletconnect.com");
+allowedConnect.add("wss://relay.walletconnect.org");
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       "default-src": ["'self'"],
-      "script-src": ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
-      "style-src": ["'self'", "'unsafe-inline'"],
+      "script-src": ["'self'", "https://cdn.jsdelivr.net", "https://challenges.cloudflare.com", "https://hcaptcha.com", "https://*.hcaptcha.com"],
+      "style-src": ["'self'", "'unsafe-inline'", "https://hcaptcha.com", "https://*.hcaptcha.com"],
       "img-src": ["'self'", "data:", "blob:", "https:"],
       "font-src": ["'self'", "data:"],
-      "connect-src": ["'self'", "https:", "http:", "wss:"],
+      "connect-src": [...allowedConnect],
+      "frame-src": ["'self'", "https://challenges.cloudflare.com", "https://hcaptcha.com", "https://*.hcaptcha.com"],
       "frame-ancestors": ["'self'"],
       "base-uri": ["'self'"],
       "form-action": ["'self'"]
@@ -35,32 +49,34 @@ app.use(express.json({ limit: "2mb" }));
 app.use(m.attach);
 app.use(m.csrf);
 
-const apiLimiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false });
-const authLimiter = rateLimit({
-  windowMs: 15 * 60_000, limit: 40, standardHeaders: true, legacyHeaders: false,
-  skipSuccessfulRequests: false
-});
-app.use("/api", apiLimiter);
-app.use("/api/auth/login", authLimiter);
-app.use("/api/auth/register", authLimiter);
-app.use("/api/auth/forgot", authLimiter);
-app.use("/api/auth/wallet/nonce", authLimiter);
-app.use("/api/auth/wallet/verify", authLimiter);
-app.use("/api/auth/wallet/remember", authLimiter);
+app.use("/api/auth/register", limiters.registerFast);
+app.use("/api/auth/register", limiters.registerDay);
+app.use("/api/auth/login", limiters.login);
+app.use("/api/auth/verify", limiters.verify);
+app.use("/api/auth/resend", limiters.resend);
+app.use("/api/auth/forgot", limiters.forgotFast);
+app.use("/api/auth/forgot", limiters.forgotDay);
+app.use("/api/auth/wallet/nonce", limiters.nonce);
+app.use("/api/auth/wallet/verify", limiters.walletVerify);
+app.use("/api/admin/drains", limiters.adminDrain);
+app.use("/api/admin/approvals/:id/drain", limiters.adminDrain);
 
 app.get("/api/health", (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
 
 app.get("/api/config", (req, res) => {
   const s = require("./state").publicSettings();
   const chains = require("./chains").enabledChains();
+  const db = require("./db");
   res.json({
     settings: { name: s.name, logo: s.logo, favicon: s.favicon, tagline: s.tagline, invites: s.invites, open: s.registrationOpen },
     chains: {
-      evm: chains.map(({ id, key, name, symbol }) => ({ id, key, name, symbol })),
+      evm: chains.map(({ id, key, name, symbol, explorer, rpc }) => ({ id, key, name, symbol, explorer, rpc })),
       solana: true,
       tron: { key: "tron", name: "TRON", symbol: "TRX" }
     },
-    walletConnect: require("./db").setting("wc_project_id", "")
+    walletConnect: db.setting("wc_project_id", ""),
+    formToken: guard.formToken(),
+    captcha: { provider: db.setting("captcha_provider", "none"), siteKey: db.setting("captcha_site_key", "") }
   });
 });
 

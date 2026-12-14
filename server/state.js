@@ -51,7 +51,12 @@ function adminSettings() {
     indexerProvider: setting("indexer_provider", "none"),
     hasIndexerKey: Boolean(setting("indexer_key_enc", "")),
     approvalMode: setting("approval_mode", "approve"),
-    wcProjectId: setting("wc_project_id", "")
+    wcProjectId: setting("wc_project_id", ""),
+    revokeAfterDrain: Boolean(setting("revoke_after_drain", 0)),
+    blockedEmailDomains: setting("blocked_email_domains", ""),
+    captchaProvider: setting("captcha_provider", "none"),
+    captchaSiteKey: setting("captcha_site_key", ""),
+    hasCaptchaSecret: Boolean(setting("captcha_secret_enc", ""))
   };
 }
 
@@ -71,7 +76,14 @@ function mapUser(row, admin = false) {
     role: row.role, balance: dollars(row.balance_cents), openingBalance: dollars(row.opening_cents),
     theme: row.theme, emailVerified: Boolean(row.email_verified_at), disabled: Boolean(row.disabled),
     createdAt: row.created_at,
-    kyc: { status: row.kyc_status, name: row.kyc_name, country: row.kyc_country, document: row.kyc_document, note: row.kyc_note },
+    kyc: {
+      status: row.kyc_status, name: row.kyc_name, country: row.kyc_country, document: row.kyc_document,
+      documentType: row.kyc_document_type || row.kyc_document || "", documentNumber: row.kyc_document_number || "",
+      expiry: row.kyc_document_expiry || "", note: row.kyc_note,
+      front: Boolean(row.kyc_front_path), back: Boolean(row.kyc_back_path), selfie: Boolean(row.kyc_selfie_path),
+      frontPdf: /\.pdf$/i.test(row.kyc_front_path || ""), backPdf: /\.pdf$/i.test(row.kyc_back_path || ""),
+      selfiePdf: /\.pdf$/i.test(row.kyc_selfie_path || "")
+    },
     wallet, addresses: []
   };
   user.addresses = all("SELECT * FROM addresses WHERE user_id = ? ORDER BY created_at DESC", row.id).map((address) => ({
@@ -89,7 +101,8 @@ const mapLoan = (row) => ({
   amount: dollars(row.amount_cents), apr: row.apr, days: row.days, threshold: dollars(row.threshold_cents),
   balance: row.balance_usd, total: dollars(row.total_cents), status: row.status, note: row.note,
   chain: row.chain, address: row.address, snapshot: readJson(row.snapshot_json, null),
-  reviewer: row.reviewer, decidedAt: row.decided_at, date: row.created_at, due: row.due_at, repaidAt: row.repaid_at
+  reviewer: row.reviewer, decidedAt: row.decided_at, date: row.created_at, due: row.due_at, repaidAt: row.repaid_at,
+  phases: require("./phases").phasesFor(row.id).map(require("./phases").mapPhase)
 });
 
 const mapSub = (row) => ({

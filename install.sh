@@ -191,9 +191,10 @@ $SUDO sysctl -p /etc/sysctl.d/99-orbit-swap.conf >/dev/null
 
 # ---------------------------------------------------------------- directories / deps
 step 3 "Preparing app, venv and directories"
-mkdir -p data logs static
+mkdir -p data logs static data/uploads/kyc
 $SUDO chown -R ubuntu:ubuntu data logs static "$APP_DIR/package.json" "$APP_DIR/package-lock.json" 2>/dev/null || true
 chmod 750 data logs
+chmod 750 data/uploads data/uploads/kyc
 
 $SUDO chown -R ubuntu:ubuntu node_modules .venv 2>/dev/null || true
 if [[ ! -d .venv ]]; then python3 -m venv .venv; fi
@@ -297,7 +298,7 @@ server {
     ssl_session_cache shared:SSL:10m;
     ssl_session_timeout 1d;
 
-    client_max_body_size 25m;
+    client_max_body_size 40m;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options nosniff always;
 
@@ -310,8 +311,8 @@ server {
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_read_timeout 120s;
-        proxy_send_timeout 120s;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
     }
 }
 EOF
@@ -348,7 +349,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=full
 ProtectHome=false
-ReadWritePaths=${APP_DIR}/data ${APP_DIR}/logs ${APP_DIR}/static
+ReadWritePaths=${APP_DIR}/data ${APP_DIR}/logs ${APP_DIR}/static ${APP_DIR}/data/uploads
 StandardOutput=append:${APP_DIR}/logs/app.log
 StandardError=append:${APP_DIR}/logs/error.log
 

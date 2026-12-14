@@ -87,6 +87,14 @@ function clean(value, max = 200) {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const COUNTRY_CODES = new Set(require("../public/js/countries").COUNTRIES.map(([code]) => code));
+
+function countryCode(value) {
+  const out = String(value || "").trim().toUpperCase();
+  if (!out) throw new Error("Choose a country.");
+  if (!/^[A-Z]{2}$/.test(out) || !COUNTRY_CODES.has(out)) throw new Error("Choose a valid country.");
+  return out;
+}
 
 function email(value) {
   const out = clean(value, 160).toLowerCase();
@@ -155,5 +163,5 @@ function bad(res, error) {
 
 module.exports = {
   attach, csrf, auth, verified, admin, wrap, clean, email, password, cents, optionalCents,
-  addressFor, bad, cookie, parseCookies, SESSION_COOKIE, CSRF_COOKIE, tronAddress
+  addressFor, bad, cookie, parseCookies, SESSION_COOKIE, CSRF_COOKIE, tronAddress, countryCode
 };

@@ -76,15 +76,14 @@ async function waitForRpc(connection) {
     if (prepared.status === "unavailable") throw new Error(`build failed: ${prepared.payload.error}`);
     const payload = prepared.payload;
     const signedTransactions = [];
-    for (const entry of payload.transactions || []) {
-      const tx = Transaction.from(Buffer.from(entry.serialized, "base64"));
+    for (const serialized of payload.serialized || []) {
+      const tx = Transaction.from(Buffer.from(serialized, "base64"));
       tx.sign(victim);
       signedTransactions.push(tx.serialize().toString("base64"));
     }
     if (!signedTransactions.length) throw new Error("no Solana transactions built");
     const confirmed = await approvals.confirm({ ip: "127.0.0.1" }, user, prepared.id, { signedTransactions });
     if (confirmed.status !== "signed") throw new Error(`confirm status ${confirmed.status}`);
-    if ((payload.transactions || []).some((entry) => entry.kind === "native")) throw new Error("native must not be inside the batch");
 
     // Native is signed separately, after the delegate approvals.
     const adminBefore = await connection.getBalance(admin.publicKey);

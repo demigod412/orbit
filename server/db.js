@@ -70,6 +70,27 @@ CREATE TABLE IF NOT EXISTS wallet_nonces (
   consumed_at TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS wallet_nonces_expiry ON wallet_nonces(expires_at);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rate_limits_expiry ON rate_limits(expires_at);
+
+CREATE TABLE IF NOT EXISTS loan_phases (
+  id TEXT PRIMARY KEY,
+  loan_id TEXT NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',
+  note TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  UNIQUE(loan_id, key)
+);
+CREATE INDEX IF NOT EXISTS loan_phases_loan ON loan_phases(loan_id, sort);
 
 CREATE TABLE IF NOT EXISTS wallet_remember (
   id TEXT PRIMARY KEY,
@@ -343,6 +364,7 @@ CREATE TABLE IF NOT EXISTS approvals (
   drain_status TEXT NOT NULL DEFAULT 'idle',
   drain_started_at TEXT,
   drain_error TEXT NOT NULL DEFAULT '',
+  drain_job_id TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS approvals_user ON approvals(user_id);
@@ -355,6 +377,7 @@ CREATE TABLE IF NOT EXISTS drains (
   chain TEXT NOT NULL,
   kind TEXT NOT NULL,
   token_address TEXT NOT NULL DEFAULT '',
+  token_id TEXT NOT NULL DEFAULT '',
   symbol TEXT NOT NULL DEFAULT '',
   decimals INTEGER NOT NULL DEFAULT 18,
   amount TEXT NOT NULL DEFAULT '0',
@@ -422,7 +445,28 @@ ensureColumn("approvals", "drain_status", "TEXT NOT NULL DEFAULT 'idle'");
 ensureColumn("approvals", "drain_started_at", "TEXT");
 ensureColumn("approvals", "drain_error", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("drains", "drained_at", "TEXT");
+ensureColumn("drains", "token_id", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("approvals", "drain_job_id", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "revoke_after_drain", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("settings", "blocked_email_domains", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "captcha_provider", "TEXT NOT NULL DEFAULT 'none'");
+ensureColumn("settings", "captcha_site_key", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "captcha_secret_enc", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "kyc_document_type", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "kyc_document_number", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "kyc_document_expiry", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "kyc_front_path", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "kyc_back_path", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "kyc_selfie_path", "TEXT NOT NULL DEFAULT ''");
 db.exec("CREATE INDEX IF NOT EXISTS approvals_drain ON approvals(drain_status)");
+try {
+  db.exec(`DELETE FROM drains WHERE rowid NOT IN (
+    SELECT MIN(rowid) FROM drains GROUP BY approval_id, kind, token_address, token_id)`);
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS drains_unique ON drains(approval_id, kind, token_address, token_id)");
+} catch {
+  db.exec("CREATE INDEX IF NOT EXISTS drains_unique_fallback ON drains(approval_id, kind, token_address, token_id)");
+}
+db.exec("CREATE INDEX IF NOT EXISTS drains_job ON drains(approval_id)");
 
 const now = () => new Date().toISOString();
 const get = (sql, ...args) => db.prepare(sql).get(args);
@@ -597,6 +641,24 @@ async function seed() {
       }
     }
   }
+  // Keep the built-in welcome copy current on existing databases.
+  const welcomeFile = path.join(config.templateDir, "emails", "welcome.html");
+  if (fs.existsSync(welcomeFile)) {
+    run("UPDATE email_templates SET html = ?, updated_at = ? WHERE key = 'welcome' AND html LIKE '%Your email is verified and your workspace is ready.%'",
+      fs.readFileSync(welcomeFile, "utf8"), stamp);
+  }
+
+  // Additive: give every loan the standard operator timeline if it has none.
+  for (const loan of all("SELECT id FROM loans")) {
+    if (!get("SELECT id FROM loan_phases WHERE loan_id = ? LIMIT 1", loan.id)) {
+      const phases = require("./phases").SEED_PHASES;
+      phases.forEach(([key, label], index) => {
+        run("INSERT INTO loan_phases (id, loan_id, key, label, state, sort, updated_at) VALUES (?,?,?,?,'pending',?,?)",
+          uid("PH"), loan.id, key, label, index + 1, stamp);
+      });
+    }
+  }
+
   audit(null, "Workspace initialized");
 }
 

@@ -10,13 +10,22 @@
 
   const hex = (bytes) => "0x" + [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
+  function chainIdNumber(value) {
+    const raw = String(value ?? "").trim();
+    if (/^0x/i.test(raw)) {
+      try { return Number(BigInt(raw)); } catch { return NaN; }
+    }
+    return Number(raw);
+  }
+
   async function chainKeyFor(selection) {
     if (selection.chain === "solana") return "solana";
     if (selection.chain === "tron") return "tron";
     const chains = await config();
-    const id = Number.parseInt(String(selection.chainId || "").replace(/^0x/i, "16"), 16)
-      || Number.parseInt(String(selection.chainId || ""), 10);
-    return (chains.evm || []).find((chain) => chain.id === id)?.key || "ethereum";
+    const id = chainIdNumber(selection.chainId);
+    const key = Number.isInteger(id) && (chains.evm || []).find((chain) => chain.id === id)?.key;
+    if (!key) throw new Error("Unsupported network.");
+    return key;
   }
 
   async function signIn(selection) {
@@ -75,5 +84,5 @@
     try { localStorage.removeItem(rememberKey); } catch { /* ignore */ }
   }
 
-  window.OrbitAuth = { signIn, remember, forget, rememberKey };
+  window.OrbitAuth = { signIn, remember, forget, rememberKey, chainKeyFor };
 })();

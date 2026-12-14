@@ -4,7 +4,7 @@ Drop a PNG here named after the token symbol in **UPPERCASE**, e.g.:
 
 ```
 BTC.png  LTC.png  ETH.png  BNB.png  SOL.png  USDT.png  USDC.png
-TRX.png  JUP.png  BONK.png  WIF.png  PYTH.png  JTO.png  RAY.png  RENDER.png  POL.png
+JUP.png  BONK.png  WIF.png  PYTH.png  JTO.png  RAY.png  RENDER.png  POL.png
 ```
 
 The app automatically uses `tokens/<SYMBOL>.png` wherever that coin appears

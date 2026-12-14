@@ -33,19 +33,26 @@
       <div id="auth-alert" class="auth-alert" role="alert" hidden></div>
 
       <form data-auth-form="login" class="auth-form">
+        <input class="auth-honeypot" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true">
         <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
         <label>Password<input class="form-control" name="password" type="password" autocomplete="current-password" required></label>
+        <input type="hidden" name="captchaToken">
+        <div data-captcha="login"></div>
         <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Sign in</button>
         <button type="button" class="site-button site-button-quiet auth-submit" data-wallet-login>Continue with wallet</button>
         <div class="auth-links"><button type="button" class="auth-link" data-auth-go="forgot">Forgot password</button><button type="button" class="auth-link" data-auth-go="register">Create an account</button></div>
       </form>
 
       <form data-auth-form="register" class="auth-form" hidden>
+        <input class="auth-honeypot" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="formToken">
+        <input type="hidden" name="captchaToken">
         <label>Display name<input class="form-control" name="name" autocomplete="name" maxlength="60" required></label>
         <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" maxlength="160" required></label>
         <label data-invite-field>Invite code<input class="form-control" name="invite" maxlength="30" autocomplete="off" placeholder="ORBIT-ACCESS" required></label>
         <label>Password<input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
         <p class="auth-hint">At least 8 characters. We will email you a verification code.</p>
+        <div data-captcha="register"></div>
         <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Create account</button>
         <div class="auth-links"><button type="button" class="auth-link" data-auth-go="login">Already have an account? Sign in</button></div>
       </form>
@@ -60,7 +67,7 @@
 
       <form data-auth-form="forgot" class="auth-form" hidden>
         <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
-        <button type="submit" class="site-button site-button-primary auth-submit">Send reset code</button>
+        <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Send reset code</button>
         <div class="auth-links"><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></div>
       </form>
 
@@ -68,7 +75,7 @@
         <label>Email address<input class="form-control" name="email" type="email" autocomplete="email" required></label>
         <label>Reset code<input class="form-control auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
         <label>New password<input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-        <button type="submit" class="site-button site-button-primary auth-submit">Choose new password</button>
+        <button type="submit" class="site-button site-button-primary auth-submit" data-submit>Choose new password</button>
         <div class="auth-links"><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></div>
       </form>
 

@@ -34,6 +34,14 @@ if (production) {
   console.warn("[orbit] APP_SECRET is the default development value; encrypted keys are not portable.");
 }
 
+if (production && process.env.TRUST_PROXY === undefined) {
+  console.warn(
+    "\n[orbit] WARNING: NODE_ENV=production but TRUST_PROXY is unset.\n" +
+    "        Every request will read as 127.0.0.1, so all clients share one\n" +
+    "        rate-limit bucket. Set TRUST_PROXY=1 behind nginx.\n"
+  );
+}
+
 const config = {
   root,
   publicDir: path.join(root, "public"),
@@ -42,6 +50,7 @@ const config = {
   host: process.env.HOST || "127.0.0.1",
   origin: (process.env.APP_ORIGIN || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, ""),
   dbPath: path.resolve(root, process.env.DB_PATH || "./data/orbit.db"),
+  uploadsDir: path.join(root, "data", "uploads"),
   secret: secret || "dev-secret-change-me",
   production,
   admin: {

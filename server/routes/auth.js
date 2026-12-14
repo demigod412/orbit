@@ -12,9 +12,18 @@ const tron = require("../tron");
 const sessions = require("../sessions");
 const m = require("../middleware");
 const config = require("../config");
+const guard = require("../guard");
 
 const router = express.Router();
 const WALLET_SESSION_DAYS = 90;
+
+function chainIdNumber(value) {
+  const raw = String(value ?? "").trim();
+  if (/^0x/i.test(raw)) {
+    try { return Number(BigInt(raw)); } catch { return NaN; }
+  }
+  return Number(raw);
+}
 
 function resolveChain(body) {
   const raw = String(body.chain || "").toLowerCase();
@@ -22,9 +31,9 @@ function resolveChain(body) {
   if (raw === "tron" || raw === "trx") return { key: "tron", id: "tron" };
   const direct = evmChain(raw);
   if (direct) return { key: direct.key, id: direct.id };
-  let id = Number(body.chainId);
-  if (!Number.isInteger(id) || !evmChain(id)) id = Number.parseInt(String(body.chainId || "").replace(/^0x/i, "16"), 16);
-  const chain = evmChain(id) || evmChain("ethereum");
+  const id = chainIdNumber(body.chainId);
+  const chain = Number.isInteger(id) ? evmChain(id) : null;
+  if (!chain) throw new Error("Unsupported network.");
   return { key: chain.key, id: chain.id };
 }
 
@@ -46,10 +55,15 @@ Issued At: ${new Date().toISOString()}`;
 router.get("/wallet/nonce", m.wrap((req, res) => {
   const { key, id } = resolveChain(req.query);
   const address = m.addressFor(key, req.query.address);
+  const wait = guard.nonceWait(address);
+  if (wait) return guard.tooMany(res, wait);
+  guard.nonceBump(address);
   const nonce = randomToken(12);
   const message = loginMessage(key, id, address, nonce);
   const stamp = new Date();
   run("DELETE FROM wallet_nonces WHERE address = ? AND chain = ? AND consumed_at IS NULL", address, key);
+  // Remove this wallet's expired rows so the table cannot grow unbounded.
+  run("DELETE FROM wallet_nonces WHERE expires_at < ?", stamp.toISOString());
   run("INSERT INTO wallet_nonces (id, chain, address, nonce, message, expires_at, created_at) VALUES (?,?,?,?,?,?,?)",
     uid("WN"), key, address, nonce, message, new Date(stamp.getTime() + 5 * 60000).toISOString(), stamp.toISOString());
   res.json({ nonce, message, address, chain: key });
@@ -147,6 +161,14 @@ function codeRow(email, purpose) {
 }
 
 async function issueCode(user, purpose) {
+  const wait = guard.codeWait(user.email);
+  if (wait) {
+    const error = new Error(`Too many codes requested. Try again in ${wait} second${wait === 1 ? "" : "s"}.`);
+    error.status = 429;
+    error.payload = { retryAfter: wait };
+    throw error;
+  }
+  guard.codeBump(user.email);
   const code = numericCode(6);
   const created = new Date();
   const expires = new Date(created.getTime() + config.emailCodeMinutes * 60000);
@@ -176,7 +198,17 @@ router.post("/register", m.wrap(async (req, res) => {
   const email = m.email(req.body.email);
   const password = m.password(req.body.password);
   const inviteCode = m.clean(req.body.invite, 30).toUpperCase();
+  const country = req.body.country ? m.countryCode(req.body.country) : "";
   if (name.length < 2) throw new Error("Enter your display name.");
+  if (guard.honeypot(req.body.company_website)) throw new Error("Bot detected. Leave the hidden field empty.");
+  const tokenError = guard.formTokenWait(req.body.formToken);
+  if (tokenError) throw new Error(tokenError);
+  if (guard.domainBlocked(email)) throw new Error("Disposable email domains are not accepted. Use your primary inbox.");
+  await guard.captcha(req.body, req);
+  const wait = guard.registerWait(email);
+  if (wait) return guard.tooMany(res, wait, `This email has registered too often. Try again in ${wait} second${wait === 1 ? "" : "s"}.`);
+  const codeWait = guard.codeWait(email);
+  if (codeWait) return guard.tooMany(res, codeWait);
   if (get("SELECT id FROM users WHERE email = ?", email)) throw new Error("That email is already registered.");
 
   const requiresInvite = Boolean(setting("invites_required", 1)) || !setting("registration_open", 1);
@@ -190,8 +222,9 @@ router.post("/register", m.wrap(async (req, res) => {
   const id = uid("USR");
   run(`INSERT INTO users (id, name, email, password_hash, phone, country, invite_code, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?)`,
-    id, name, email, await hashPassword(password), m.clean(req.body.phone, 40), m.clean(req.body.country, 60),
+    id, name, email, await hashPassword(password), m.clean(req.body.phone, 40), country,
     invite?.code || "", stamp, stamp);
+  guard.registerBump(email);
   audit({ id, name }, `Registered account ${email}`, req.ip);
   const sent = await issueCode(get("SELECT * FROM users WHERE id = ?", id), "verify");
   res.json({
@@ -235,10 +268,16 @@ router.post("/resend", m.wrap(async (req, res) => {
 
 router.post("/login", m.wrap(async (req, res) => {
   const email = m.email(req.body.email);
+  if (guard.honeypot(req.body.company_website)) throw new Error("Bot detected. Leave the hidden field empty.");
+  const wait = guard.loginWait(email);
+  if (wait) return guard.tooMany(res, wait, `Too many failed attempts. Try again in ${wait} second${wait === 1 ? "" : "s"}.`);
+  await guard.captcha(req.body, req);
   const user = get("SELECT * FROM users WHERE email = ?", email);
   if (!user || !(await verifyPassword(req.body.password, user.password_hash))) {
+    guard.loginFail(email);
     throw new Error("Email or password is incorrect.");
   }
+  guard.loginClear(email);
   if (user.disabled) throw new Error("This account is disabled.");
   if (!user.email_verified_at) {
     const sent = await issueCode(user, "verify");
@@ -265,6 +304,8 @@ router.post("/logout", (req, res) => {
 
 router.post("/forgot", m.wrap(async (req, res) => {
   const email = m.email(req.body.email);
+  const wait = guard.codeWait(email);
+  if (wait) return guard.tooMany(res, wait);
   const user = get("SELECT * FROM users WHERE email = ?", email);
   if (!user) return res.json({ ok: true, delivery: "none" });
   const sent = await issueCode(user, "reset");

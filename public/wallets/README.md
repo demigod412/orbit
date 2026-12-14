@@ -4,8 +4,7 @@ Drop a PNG here named after the wallet **id** (lowercase), e.g.:
 
 ```
 phantom.png  solflare.png  backpack.png
-metamask.png  coinbase.png  trust.png  binance.png
-tronlink.png
+metamask.png  coinbase.png  trust.png  binance.png  okx.png  rabby.png  brave.png
 ```
 
 The connect-wallet list uses `wallets/<id>.png`. **If a file is missing it falls
@@ -17,9 +16,9 @@ no icons; real logos just look better.
 - **Size:** 128×128 px square (shown at 36×36, rounded corners applied by CSS).
 - **File size:** under ~30 KB.
 - **Names (exact):** `phantom.png`, `solflare.png`, `backpack.png`, `metamask.png`,
-  `coinbase.png`, `trust.png`, `binance.png`, `tronlink.png`.
+  `coinbase.png`, `trust.png`, `binance.png`, `okx.png`, `rabby.png`, `brave.png`.
 
 `_placeholder.png` is a template at the right size — copy, replace, rename.
 
 Get official logos from each wallet's brand/press page:
-Phantom, Solflare, Backpack, MetaMask, Coinbase Wallet, Trust Wallet, Binance Wallet, TronLink.
+Phantom, Solflare, Backpack, MetaMask, Coinbase Wallet, Trust Wallet, Binance Wallet, OKX Wallet, Rabby, Brave Wallet.

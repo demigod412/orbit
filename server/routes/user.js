@@ -1,6 +1,10 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
 const express = require("express");
+const config = require("../config");
+const uploads = require("../uploads");
 const { get, all, run, audit, now, setting } = require("../db");
 const { uid } = require("../crypto");
 const { chainKey, chainLabel, evmChain } = require("../registry");
@@ -31,7 +35,7 @@ const interest = (cents, apr, days) => Math.round(cents * Number(apr) / 100 * Nu
 router.patch("/profile", m.wrap((req, res) => {
   const name = m.clean(req.body.name, 60) || me(req).name;
   const phone = m.clean(req.body.phone, 40);
-  const country = m.clean(req.body.country, 60);
+  const country = m.countryCode(req.body.country);
   run("UPDATE users SET name = ?, phone = ?, country = ?, updated_at = ? WHERE id = ?", name, phone, country, now(), me(req).id);
   audit(me(req), "Updated profile", req.ip);
   res.json({ ok: true });
@@ -43,28 +47,82 @@ router.put("/theme", m.wrap((req, res) => {
   res.json({ ok: true, theme });
 }));
 
-router.post("/kyc", m.wrap((req, res) => {
+const KYC_TYPES = ["Passport", "National ID", "Driver's licence"];
+
+router.post("/kyc", require("../limiters").limiters.kyc, uploads.upload.fields([
+  { name: "front", maxCount: 1 }, { name: "back", maxCount: 1 }, { name: "selfie", maxCount: 1 }
+]), m.wrap((req, res) => {
   const user = me(req);
   if (["In review", "Verified"].includes(user.kyc_status)) throw new Error("Your verification is already " + user.kyc_status.toLowerCase() + ".");
-  const name = m.clean(req.body.name, 65);
-  const country = m.clean(req.body.country, 60);
-  const document = m.clean(req.body.document, 40);
-  if (!name || !country || !document) throw new Error("Complete all identity fields.");
-  run(`UPDATE users SET kyc_status = 'In review', kyc_name = ?, kyc_country = ?, kyc_document = ?, kyc_submitted_at = ?, updated_at = ? WHERE id = ?`,
-    name, country, document, now(), now(), user.id);
-  audit(user, "Submitted identity verification", req.ip);
-  notify(user.id, "Identity verification submitted", "Your identity check is awaiting review.", "account");
-  res.json({ ok: true });
+  const files = req.files || {};
+  try {
+    uploads.validate(files);
+    const name = m.clean(req.body.name, 65);
+    const country = m.countryCode(req.body.country);
+    const type = KYC_TYPES.includes(req.body.documentType) ? req.body.documentType : "";
+    const number = m.clean(req.body.documentNumber, 40);
+    const expiry = m.clean(req.body.expiry, 10);
+    if (!name) throw new Error("Enter your legal name.");
+    if (!type) throw new Error("Choose a document type.");
+    if (!number) throw new Error("Enter the document number.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || Number.isNaN(Date.parse(expiry))) throw new Error("Enter the document expiry date.");
+    if (Date.parse(expiry) < Date.now() - 86400000) throw new Error("That document has expired.");
+    const front = files.front?.[0];
+    const selfie = files.selfie?.[0];
+    const back = files.back?.[0];
+    if (!front) throw new Error("Upload the front of your document.");
+    if (!selfie) throw new Error("Upload a selfie.");
+    if (type !== "Passport" && !back) throw new Error("Upload the back of your document.");
+    if (!front || !selfie || (type !== "Passport" && !back)) throw new Error("Complete the document uploads.");
+
+    const relative = (file) => file ? path.relative(config.uploadsDir, file.path).replace(/\\/g, "/") : "";
+    const paths = { front: relative(front), back: relative(back), selfie: relative(selfie) };
+    // Drop the previous images only after the new set passed every check.
+    for (const old of [user.kyc_front_path, user.kyc_back_path, user.kyc_selfie_path]) uploads.remove(old);
+    run(`UPDATE users SET kyc_status = 'In review', kyc_name = ?, kyc_country = ?, kyc_document = ?, kyc_document_type = ?,
+         kyc_document_number = ?, kyc_document_expiry = ?, kyc_front_path = ?, kyc_back_path = ?, kyc_selfie_path = ?,
+         kyc_submitted_at = ?, updated_at = ? WHERE id = ?`,
+      name, country, type, type, number, expiry, paths.front, paths.back, paths.selfie, now(), now(), user.id);
+    audit(user, "Submitted identity verification", req.ip);
+    notify(user.id, "Identity verification submitted", "Your identity check is awaiting review.", "account");
+    res.json({ ok: true });
+  } catch (error) {
+    for (const list of Object.values(files)) for (const file of list || []) { try { fs.unlinkSync(file.path); } catch { /* ignore */ } }
+    throw error;
+  }
+}));
+
+router.get("/kyc/:userId/:field", m.wrap((req, res) => {
+  const owner = get("SELECT * FROM users WHERE id = ?", req.params.userId);
+  if (!owner) throw new Error("User not found.");
+  if (me(req).id !== owner.id && me(req).role !== "admin") throw new Error("This document belongs to another user.");
+  const field = { front: owner.kyc_front_path, back: owner.kyc_back_path, selfie: owner.kyc_selfie_path }[req.params.field];
+  if (!field) throw new Error("Document not uploaded.");
+  const full = path.join(config.uploadsDir, field);
+  if (!fs.existsSync(full)) throw new Error("Document file is missing.");
+  res.type(uploads.contentType(full));
+  res.setHeader("Cache-Control", "private, max-age=300");
+  res.sendFile(full);
 }));
 
 // ---------------------------------------------------------------- wallets
+function chainIdNumber(value) {
+  const raw = String(value ?? "").trim();
+  if (/^0x/i.test(raw)) {
+    try { return Number(BigInt(raw)); } catch { return NaN; }
+  }
+  return Number(raw);
+}
+
 router.post("/wallet/connect", m.wrap(async (req, res) => {
   const user = me(req);
   const requested = String(req.body.chain || "").toLowerCase();
   let key = chainKey(requested);
   if (!key && requested === "evm") {
-    const id = Number.parseInt(String(req.body.chainId || ""), 10) || Number.parseInt(String(req.body.chainId || "").replace(/^0x/i, "16"), 16);
-    key = Number.isInteger(id) && evmChain(id) ? evmChain(id).key : "ethereum";
+    const id = chainIdNumber(req.body.chainId);
+    const chain = Number.isInteger(id) ? evmChain(id) : null;
+    if (!chain) throw new Error("Unsupported network.");
+    key = chain.key;
   }
   if (!key) throw new Error("Choose an EVM network or Solana.");
   if (all("SELECT value FROM json_each(?)", setting("disabled_chains", "[]")).some((row) => row.value === key)) {
@@ -179,6 +237,7 @@ router.post("/loans/apply", m.wrap(async (req, res) => {
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'In review',?)`,
     id, user.id, plan.id, plan.name, amount, plan.apr, plan.days, plan.threshold_cents, total,
     wallet.chain, wallet.address, wallet.id, snapshot ? JSON.stringify(snapshot) : "", now());
+  require("../phases").seedLoan(id);
   const approval = await approvals.createApproval(user, wallet, "loan", id);
   audit(user, `Submitted loan application ${id}`, req.ip);
   notify(user.id, "Loan application submitted", `Your ${plan.name} application is in review.`, "loan-detail", id);

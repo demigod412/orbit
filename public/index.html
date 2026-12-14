@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-wallet.css">
   <script defer src="js/api.js"></script>
   <script defer src="js/wallet-auth.js"></script>
+  <script defer src="js/landing-boot.js"></script>
   <script defer src="assets/basalt/js/pages/multipurpose/orbit-wallet.js"></script>
   <script defer src="assets/basalt/js/pages/multipurpose/orbit-landing.js"></script>
 </head>
@@ -140,25 +141,5 @@
     <p>Funding, transfers and order execution require live services.</p>
     <a class="site-top-link" href="#top">Back to top <i class="bi bi-arrow-up" aria-hidden="true"></i></a>
   </div></footer>
-  <script>
-    try {
-      const settings = JSON.parse(localStorage.getItem("orbit-finance-v2"))?.settings;
-      if (settings?.name) {
-        document.querySelectorAll("[data-site-name]").forEach((label) => { label.textContent = settings.name; });
-        document.title = settings.name + " · Wallet-informed lending and automated strategies";
-      }
-      if (settings?.logo?.startsWith("data:image/")) {
-        document.querySelectorAll(".site-mark").forEach((mark) => {
-          const image = new Image();
-          image.src = settings.logo;
-          image.alt = "";
-          image.addEventListener("load", () => mark.replaceChildren(image));
-        });
-      }
-      if (settings?.favicon?.startsWith("data:image/")) document.querySelector("#landing-favicon").href = settings.favicon;
-    } catch {
-      // Keep the default branding when browser storage is unavailable.
-    }
-  </script>
 </body>
 </html>

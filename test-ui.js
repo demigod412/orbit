@@ -19,7 +19,7 @@ const { chromium } = require("playwright");
 
   const routes = {
     user: ["overview", "wallet", "activity", "loan-plans", "my-loans", "bot-plans", "my-bots", "notifications", "account"],
-    admin: ["admin", "loan-review", "members", "approvals", "payouts", "readiness", "plans", "settlement", "email", "settings", "audit"]
+    admin: ["admin", "loan-review", "members", "approvals", "payouts", "readiness", "plans", "settlement", "email", "settings", "anti-bot", "audit"]
   };
 
   const admin = await contextFor("admin@example.com", "admin12345");
