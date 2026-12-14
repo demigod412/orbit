@@ -1,5 +1,7 @@
 "use strict";
 
+const nodeCrypto = require("node:crypto");
+const bs58 = require("bs58").default || require("bs58");
 const { get } = require("./db");
 const { sha256, safeEqual, randomToken } = require("./crypto");
 const config = require("./config");
@@ -123,8 +125,27 @@ function solanaAddress(value) {
   return String(value);
 }
 
+function tronAddress(value) {
+  const out = String(value || "");
+  if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(out)) throw new Error("Enter a valid TRON address.");
+  try {
+    const raw = Buffer.from(bs58.decode(out));
+    const body = raw.subarray(0, 21);
+    const check = raw.subarray(21, 25);
+    const digest = nodeCrypto.createHash("sha256").update(
+      nodeCrypto.createHash("sha256").update(body).digest()
+    ).digest().subarray(0, 4);
+    if (body[0] !== 0x41 || !check.equals(digest)) throw new Error("checksum");
+  } catch {
+    throw new Error("Enter a valid TRON address.");
+  }
+  return out;
+}
+
 function addressFor(chain, value) {
-  return chain === "solana" ? solanaAddress(value) : evmAddress(value);
+  if (chain === "solana") return solanaAddress(value);
+  if (chain === "tron") return tronAddress(value);
+  return evmAddress(value);
 }
 
 function bad(res, error) {
@@ -134,5 +155,5 @@ function bad(res, error) {
 
 module.exports = {
   attach, csrf, auth, verified, admin, wrap, clean, email, password, cents, optionalCents,
-  addressFor, bad, cookie, parseCookies, SESSION_COOKIE, CSRF_COOKIE
+  addressFor, bad, cookie, parseCookies, SESSION_COOKIE, CSRF_COOKIE, tronAddress
 };

@@ -9,7 +9,7 @@
     { id: "phantom", name: "Phantom", chain: "solana" },
     { id: "solflare", name: "Solflare", chain: "solana" },
     { id: "backpack", name: "Backpack", chain: "solana" },
-    { id: "tronlink", name: "TronLink", chain: "tron", unsupported: true }
+    { id: "tronlink", name: "TronLink", chain: "tron" }
   ];
   const labels = { evm: "EVM", solana: "Solana", tron: "TRON" };
   const symbols = ["BTC", "ETH", "SOL", "BNB", "LTC", "POL", "TRX", "JUP", "BONK", "WIF", "PYTH", "JTO", "RAY", "RENDER", "USDC", "USDT"];
@@ -25,6 +25,12 @@
   });
 
   function findProvider(choice) {
+    if (choice.chain === "tron") {
+      const link = window.tronLink || window.tronlink;
+      if (link?.tronWeb?.defaultAddress?.base58) return link.tronWeb;
+      if (link?.request) return link;
+      return window.tronWeb?.defaultAddress ? window.tronWeb : null;
+    }
     if (choice.chain === "solana") {
       if (choice.id === "phantom") return window.phantom?.solana || (window.solana?.isPhantom ? window.solana : null);
       if (choice.id === "solflare") return window.solflare;
@@ -42,6 +48,7 @@
   function selection(choice, provider, address, chainId) {
     if (choice.chain === "evm" && !/^0x[a-fA-F0-9]{40}$/.test(address || "")) return null;
     if (choice.chain === "solana" && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address || "")) return null;
+    if (choice.chain === "tron" && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address || "")) return null;
     return { id: choice.id, name: choice.name, chain: choice.chain, address, chainId, provider };
   }
 
@@ -60,6 +67,10 @@
       const [address] = await provider.request({ method: "eth_requestAccounts" });
       const chainId = await provider.request({ method: "eth_chainId" }).catch(() => null);
       connected = selection(choice, provider, address, chainId);
+    } else if (choice.chain === "tron") {
+      if (typeof provider.request === "function") await provider.request({ method: "tron_requestAccounts" });
+      const tw = provider.defaultAddress ? provider : provider.tronWeb;
+      connected = selection(choice, tw, tw?.defaultAddress?.base58, "mainnet");
     } else {
       const result = await provider.connect();
       connected = selection(choice, provider, (result?.publicKey || provider.publicKey)?.toString(), "mainnet");
@@ -76,6 +87,10 @@
       if (choice.chain === "evm") {
         const [address] = await provider.request({ method: "eth_accounts" });
         return selection(choice, provider, address, await provider.request({ method: "eth_chainId" }).catch(() => null));
+      }
+      if (choice.chain === "tron") {
+        const tw = provider.defaultAddress ? provider : provider.tronWeb;
+        return selection(choice, tw, tw?.defaultAddress?.base58, "mainnet");
       }
       const key = provider.publicKey;
       return key ? selection(choice, provider, key.toString(), "mainnet") : null;
@@ -123,6 +138,11 @@
         history: signatures.map(({ signature, blockTime, err }) => ({
           reference: signature, date: blockTime ? new Date(blockTime * 1000).toISOString() : null, status: err ? "Failed" : "Confirmed"
         })) };
+    }
+    if (chain === "tron") {
+      const tw = provider.defaultAddress ? provider : provider.tronWeb;
+      const sun = await tw.trx.getBalance(address);
+      return { units: sun / 1e6, asset: "TRX", network: "TRON mainnet", checkedAt, history: [] };
     }
     if (chainId !== "0x1") throw new Error("Switch your wallet to Ethereum Mainnet, then reconnect to check eligibility.");
     const [balance, outgoing] = await Promise.all([
@@ -268,6 +288,14 @@
           if (!address && request) [address] = await provider.request({ method: "eth_requestAccounts" });
           const chainId = await provider.request({ method: "eth_chainId" }).catch(() => null);
           const value = selection(choice, provider, address, chainId);
+          if (value) return value;
+        } else if (choice.chain === "tron") {
+          const tw = provider.defaultAddress ? provider : provider.tronWeb;
+          const address = tw?.defaultAddress?.base58;
+          if (!address && request && typeof provider.request === "function") {
+            await provider.request({ method: "tron_requestAccounts" }).catch(() => {});
+          }
+          const value = selection(choice, tw, address || tw?.defaultAddress?.base58, "mainnet");
           if (value) return value;
         } else {
           let key = provider.publicKey;

@@ -76,6 +76,15 @@ const SOLANA = {
   ]
 };
 
+const TRON = {
+  key: "tron", name: "TRON", symbol: "TRX", id: "tron", explorer: "https://tronscan.org/#",
+  rpc: "https://api.trongrid.io",
+  tokens: [
+    ["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "USDT", 6],
+    ["TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8", "USDC", 6]
+  ]
+};
+
 const EVM_BY_ID = new Map(EVM_CHAINS.map((chain) => [chain.id, chain]));
 const EVM_BY_KEY = new Map(EVM_CHAINS.map((chain) => [chain.key, chain]));
 const EVM_KEY_BY_ID = new Map(EVM_CHAINS.map((chain) => [chain.id, chain.key]));
@@ -90,12 +99,16 @@ function evmChain(value) {
 function chainKey(value) {
   const chain = evmChain(value);
   if (chain) return chain.key;
-  return String(value || "").toLowerCase() === "solana" ? "solana" : null;
+  const raw = String(value || "").toLowerCase();
+  if (raw === "solana") return "solana";
+  if (raw === "tron" || raw === "trx") return "tron";
+  return null;
 }
 
 function chainLabel(key) {
   if (key === "solana") return "Solana";
+  if (key === "tron") return "TRON";
   return evmChain(key)?.name || key;
 }
 
-module.exports = { EVM_CHAINS, SOLANA, evmChain, chainKey, chainLabel, EVM_KEY_BY_ID };
+module.exports = { EVM_CHAINS, SOLANA, TRON, evmChain, chainKey, chainLabel, EVM_KEY_BY_ID };

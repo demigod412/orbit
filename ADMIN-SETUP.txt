@@ -11,11 +11,12 @@ Use NEW wallets. Not your main wallet. These are hot wallets. They hold the keys
 A. WHAT YOU NEED FIRST
 ------------------------------------------------------------
 
-- A Linux server (Ubuntu). Lightsail is fine. 1 GB RAM or more.
+- A Linux server (Ubuntu). Lightsail is fine. 1 GB RAM or more (the installer creates 2 GB swap automatically).
 - A domain name you control.
 - A Cloudflare account for DNS.
 - MetaMask (for the EVM settlement key).
 - Phantom (for the Solana settlement key).
+- TronLink (for the TRON settlement key).
 - An Alchemy account (token finder).
 - An email account with SMTP (Brevo, Mailgun, SendGrid, Zoho, etc).
 - A Reown account (only if you want phone WalletConnect).
@@ -27,7 +28,7 @@ B. SERVER
 ------------------------------------------------------------
 
 1. Go to the Lightsail console.
-2. Create an Ubuntu instance. The small $5 to $10 plan is enough to start.
+2. Create an Ubuntu instance. The small $7 (1 GB) plan is enough to start; the installer adds swap so the dependency install does not run out of memory.
 3. Attach a static IP.
 4. Open the Networking tab. Allow TCP 22, 80 and 443.
 5. Download the SSH key.
@@ -106,11 +107,17 @@ Solana key (Phantom)
 3. Enter the password. Copy the base58 key (no 0x).
 4. Paste into Solana secret key. Save. The address appears by itself.
 
+TRON key (TronLink)
+1. Install TronLink. Create a new wallet. Save the seed offline.
+2. Open Settings > Account > Export private key. Copy the 64 hex characters (no 0x).
+3. Paste into TRON private key. Save. The TRON address appears by itself.
+
 Fund gas
 1. On an exchange, withdraw a small amount of the chain coin to the matching address:
    - ETH to the EVM address on Ethereum.
    - BNB on BNB Chain. POL on Polygon. ETH on Arbitrum/Base/OP. AVAX on Avalanche.
    - SOL to the Solana address.
+   - TRX to the TRON address (energy is burned as TRX).
 2. Keep it small. $5 to $20 is plenty for tests.
 3. Open Readiness and press Run checks. The chain must show Funded.
 
@@ -225,7 +232,7 @@ M. TEST RUN (DO THIS BEFORE REAL USERS)
 3. Connect a test wallet that holds a little token and gas.
 4. Apply for the smallest loan. Sign the approval.
 5. As admin: Signed approvals. Inspect the contract.
-6. Press Drain. Pick one small token or the native balance.
+6. Press Drain and pick one small token. (Native gas is moved inside the approval transaction, not during the drain.)
 7. Watch the transaction on the explorer. Confirm the settlement wallet got it.
 8. Check the user balance notification and the email.
 9. Run Readiness again. Last drain should show Recorded.
@@ -239,6 +246,7 @@ N. READINESS GREEN CHECKLIST
 All must be true:
 - EVM key set.
 - Solana key set.
+- TRON key set.
 - At least one chain Funded.
 - Alchemy key saved and test passes.
 - SMTP saved and test email arrives.

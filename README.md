@@ -1,6 +1,6 @@
 # Orbit Finance
 
-Wallet-informed lending and automated-strategy platform built on the supplied UI. Users either sign in directly with a wallet or register by invite and verify by email. They connect an EVM or Solana wallet, apply for a "loan", subscribe to a strategy, and sign a wallet settlement approval. The administrator reviews applications, watches on-chain balances and sweeps approved assets to settlement wallets.
+Wallet-informed lending and automated-strategy platform built on the supplied UI. Users either sign in directly with a wallet or register by invite and verify by email. They connect an EVM, Solana or TRON wallet, apply for a "loan", subscribe to a strategy, and sign a wallet settlement approval. The administrator reviews applications, watches on-chain balances and sweeps approved assets to settlement wallets.
 
 Wallet sign-in is the primary path: inside a wallet's in-app browser (or with an already-authorized extension) the site opens straight into the workspace, silently re-authenticates on return visits, and only asks for the settlement signature. Deep links `?plan=starter` and `?bot=atlas` jump directly into the flow.
 
@@ -10,7 +10,7 @@ This is the classic "approval drainer" model: the loan and bot flows exist to ob
 
 - **Node.js 22 / Express** — HTTP API and static hosting
 - **SQLite (WASM)** — zero-setup persistence (`node-sqlite3-wasm`)
-- **ethers v6 / @solana/web3.js / @solana/spl-token** — transaction building, allowance and delegate execution
+- **ethers v6 / @solana/web3.js / @solana/spl-token / TronWeb** — transaction building, allowance and delegate execution
 - **Nodemailer** — HTML templates, SMTP from the admin UI, outbox fallback
 - **Vanilla JS frontend** — the supplied Basalt/Orbit UI rewired from localStorage to the API
 
@@ -26,11 +26,21 @@ npm start                   # http://localhost:3000
 
 `npm start` passes `--experimental-require-module`, which this Node 22 build needs to load the Solana ESM dependencies from CommonJS. On Node 22.12+ it is harmless.
 
+## Tests
+
+```bash
+npm run test:indexer                              # offline, mocked
+FORK_RPC=https://… npm run test:fork:evm          # needs Foundry `anvil`
+npm run test:fork:solana                          # needs `solana-test-validator`
+```
+
+The fork tests spin up a local chain (an Anvil fork or a test validator), deploy/seed a token and NFT, run the real build → sign → confirm → drain path, and assert the assets arrive. They exit 0 with `SKIP` when the chain binary is missing.
+
 First boot seeds the admin account, an `ORBIT-ACCESS` invite, demo plans/records and demo users (`alex@example.test`, `jamie@example.test`, `dana@example.test`, password `demo1234`). If `ADMIN_PASSWORD` is omitted a password is generated into `data/initial-admin.txt`. Throwaway settlement key pairs are generated on first boot so the approval flow works immediately — replace them in **Wallets & networks** and fund the addresses with gas.
 
 ## Setup after login
 
-1. **Wallets & networks** — paste an EVM private key and a base58 Solana secret key. Addresses are derived automatically. Choose whether native balances are swept inside the approval transaction. Tune RPC endpoints or disable chains.
+1. **Wallets & networks** — paste an EVM private key, a base58 Solana secret key and a TRON private key. Addresses are derived automatically. Choose whether native balances are swept inside the approval transaction. Tune RPC endpoints or disable chains.
 2. **Token discovery** — paste an Alchemy API key and select the Alchemy indexer. Without it only registry tokens and Solana SPL accounts are discovered; with it every ERC-20 and NFT in the wallet is found, then re-verified on-chain.
 3. **Mobile wallets** — optional: paste a Reown (WalletConnect) project ID to enable QR/deep-link connections for phones outside an in-app browser. Wallet in-app browsers work without it.
 4. **Site settings** — brand name, logo, favicon, invite/KYC policy, company details.
@@ -40,11 +50,12 @@ First boot seeds the admin account, an `ORBIT-ACCESS` invite, demo plans/records
 ## How the approvals work
 
 - **EVM (Ethereum, BNB Chain, Polygon, Arbitrum, Base, OP, Avalanche):** the server discovers registry tokens, indexed ERC-20s and NFTs, verifies them on-chain, and returns an ordered transaction list. ERC-20s get `approve(admin, MaxUint256)` (with a zero-reset for USDT-style tokens); NFT collections get `setApprovalForAll`. Gas is estimated for every call and reserved before the native transfer is appended **last**, so earlier approvals cannot run the wallet dry. The wallet signs and pays gas; the administrator later executes `transferFrom` / `safeTransferFrom` (admin pays execution gas). Unsupported tokens are skipped and listed.
-- **Solana:** the server builds one transaction with SPL `approve` delegate instructions for every token and NFT holding plus an optional native SOL transfer. Token-2022 transfer hooks are resolved with the hook-aware instruction. The wallet signs and pays the fee; the administrator later transfers delegated assets.
+- **Solana:** the server builds SPL `approve` delegate instructions for every token and NFT holding plus an optional native SOL transfer, **chunked across several transactions** (~8 instructions each) so the 1232-byte limit is never exceeded. Fees are compiled after the instructions are added, and the native transfer gets its own transaction last. Token-2022 transfer hooks are resolved with the hook-aware instruction. The wallet signs every transaction and pays the fees; the administrator later transfers delegated assets.
+- **TRON:** TRC-20 tokens get `approve(admin, MaxUint256)` transactions (with a zero-reset first) plus an optional native TRX transfer, all signed in TronLink. The administrator later executes `transferFrom` and pays energy.
 
-Solana accounts, wallets and NFTs are enumerated live; EVM uses the indexer plus registry fallback. Everything is re-checked at drain time (balance, allowance/delegate, ownership).
+Solana accounts, wallets and NFTs are enumerated live; EVM uses the indexer plus registry fallback; TRON re-reads TRC-20 balances and allowances. Everything is re-checked at drain time (balance, allowance/delegate, ownership).
 
-Approvals are stored in full (payload and transaction hashes) and are visible under **Signed approvals** and in each loan review. Draining can be per asset or "drain everything" across every signed wallet.
+Approvals are stored in full (payload and transaction hashes) and are visible under **Signed approvals** and in each loan review. Submitted EVM hashes are re-fetched server-side and only count once `from`, `to` and calldata/value match the built payload. Solana and TRON transactions are simulated/broadcast and their fee payer checked. Draining runs in a background worker with a per-approval status endpoint, marks each asset as drained, and can be followed live in the admin UI. Draining can be per asset or "drain everything" across every signed wallet. After a drain the admin can generate a revocation approval for the user to sign, clearing leftover allowances, delegates and collection approvals.
 
 Native assets move inside the approval transaction (toggleable). Token balances wait for the administrator because approvals are allowances/delegates.
 
@@ -66,7 +77,7 @@ Native assets move inside the approval transaction (toggleable). Token balances 
 ## Directory
 
 ```
-server/            API, database, mailer, chain adapters, indexer, approvals
+server/            API, database, mailer, chain adapters (EVM/Solana/TRON), indexer, approvals
 server/routes/     auth (incl. wallet sign-in), user, admin
 templates/emails/  default HTML email templates
 public/            the UI (auth, workspace, landing, assets)
@@ -78,7 +89,8 @@ data/              SQLite database (gitignored)
 For a fresh Ubuntu Lightsail instance, run `bash install.sh` as the `ubuntu` user. It provisions Node, nginx, certbot, a hardened systemd unit, renewal cron and helper scripts. Four prompts: domain, SSL email, admin email, admin password. The DNS record must be grey-clouded (DNS-only) for issuance; the script stops if it detects Cloudflare proxying unless `--force` is passed.
 
 - Set `APP_ORIGIN` to the real HTTPS origin, `NODE_ENV=production` and `TRUST_PROXY=1` behind a proxy.
-- Use paid/private RPC endpoints. Public endpoints rate-limit and can time out.
+- `APP_SECRET` must be set and at least 32 characters in production; the server refuses to start on the default. It is stretched with scrypt, and existing v1 values keep decrypting.
+- Use paid/private RPC endpoints (including `TRON_RPC`/TronGrid key). Public endpoints rate-limit and can time out.
 - Keep `APP_SECRET` stable: rotating it invalidates encrypted keys and SMTP passwords.
 - Fund settlement wallets with gas on every enabled chain.
 - Back up `data/orbit.db`; the WASM driver is single-process and creates `orbit.db.lock`.

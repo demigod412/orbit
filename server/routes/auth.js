@@ -8,6 +8,7 @@ const { get, run, setting, audit } = require("../db");
 const { hashPassword, verifyPassword, sha256, numericCode, uid, randomToken } = require("../crypto");
 const { sendTemplate } = require("../mailer");
 const { evmChain, chainLabel } = require("../registry");
+const tron = require("../tron");
 const sessions = require("../sessions");
 const m = require("../middleware");
 const config = require("../config");
@@ -18,6 +19,7 @@ const WALLET_SESSION_DAYS = 90;
 function resolveChain(body) {
   const raw = String(body.chain || "").toLowerCase();
   if (raw === "solana") return { key: "solana", id: "solana" };
+  if (raw === "tron" || raw === "trx") return { key: "tron", id: "tron" };
   const direct = evmChain(raw);
   if (direct) return { key: direct.key, id: direct.id };
   let id = Number(body.chainId);
@@ -28,7 +30,7 @@ function resolveChain(body) {
 
 function loginMessage(chain, id, address, nonce) {
   const host = new URL(config.origin).host;
-  const label = chain === "solana" ? "Solana" : chainLabel(chain);
+  const label = chain === "solana" ? "Solana" : chain === "tron" ? "TRON" : chainLabel(chain);
   return `${host} wants you to sign in with your ${label} account:
 ${address}
 
@@ -36,7 +38,7 @@ Sign in to ${setting("site_name", "Orbit Finance")}. This signature proves walle
 
 URI: ${config.origin}/auth.html
 Version: 1
-Chain ID: ${chain === "solana" ? "solana:mainnet" : id}
+Chain ID: ${chain === "solana" ? "solana:mainnet" : chain === "tron" ? "tron:mainnet" : id}
 Nonce: ${nonce}
 Issued At: ${new Date().toISOString()}`;
 }
@@ -54,10 +56,10 @@ router.get("/wallet/nonce", m.wrap((req, res) => {
 }));
 
 function findWalletUser(chain, address) {
-  if (chain === "solana") {
+  if (chain === "solana" || chain === "tron") {
     return get(
       `SELECT u.*, w.id AS wallet_id FROM wallets w JOIN users u ON u.id = w.user_id
-       WHERE w.chain = 'solana' AND w.address = ? ORDER BY u.created_at LIMIT 1`, address
+       WHERE w.chain = ? AND w.address = ? ORDER BY u.created_at LIMIT 1`, chain, address
     );
   }
   return get(
@@ -103,6 +105,8 @@ router.post("/wallet/verify", m.wrap(async (req, res) => {
       );
     } catch { valid = false; }
     if (!valid) throw new Error("The Solana signature is not valid.");
+  } else if (key === "tron") {
+    if (!tron.verifyMessage(address, row.message, signature)) throw new Error("The TRON signature is not valid.");
   } else {
     let recovered = "";
     try { recovered = ethers.verifyMessage(row.message, signature); } catch { recovered = ""; }

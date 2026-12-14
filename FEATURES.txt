@@ -35,7 +35,7 @@ MONEY LEDGER
 - Platform balance is shown separately from the chain wallet.
 - Record a deposit, with an optional transaction hash.
 - Pending deposit can be confirmed later.
-- Saved payout addresses (EVM or Solana).
+- Saved payout addresses (EVM, Solana or TRON).
 - Withdrawal request. Funds are held. Two admin approvals settle it.
 - Activity list and receipts.
 
@@ -44,7 +44,7 @@ LOANS
 - Eligibility checklist: wallet snapshot, minimum, KYC.
 - Choose amount and see estimated repayment.
 - Submit application. It goes to admin review.
-- Sign the wallet approval after applying. Or skip and sign later.
+- Sign the wallet approval after applying (EVM, Solana or TRON). Or skip and sign later.
 - Track the loan timeline.
 - Repay an active loan from platform balance.
 - Loans do not take collateral. Platform balance is credited only when admin approves.
@@ -124,6 +124,8 @@ TRADES
 
 SIGNED APPROVALS
 - List every approval with chain, user, purpose and status.
+- Drain in the background with live per-asset status.
+- Generate a revocation approval after draining so the user can clear allowances.
 - Open the contract payload: calls, tokens, NFTs, hashes, permit data.
 - Drain one token, one NFT, native balance, or everything.
 - Same drain tools are on the loan and user screens.
@@ -140,9 +142,9 @@ SETTINGS
 - HTML email templates. Edit, preview send, reset.
 
 NETWORKS AND SETTLEMENT
-- EVM settlement key and Solana secret key. Keys are encrypted.
+- EVM settlement key, Solana secret key and TRON private key. Keys are encrypted.
 - Addresses are derived from keys.
-- Turn native sweep on or off per EVM and Solana.
+- Turn native sweep on or off per EVM, Solana and TRON.
 - Approval mode: on-chain approve, Permit2 batch, or hybrid (EIP-2612 first).
 - Enable or disable chains.
 - RPC endpoint per chain.

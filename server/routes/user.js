@@ -6,6 +6,7 @@ const { uid } = require("../crypto");
 const { chainKey, chainLabel, evmChain } = require("../registry");
 const { balances } = require("../chains");
 const approvals = require("../approvals");
+const prices = require("../prices");
 const { notify } = require("../notify");
 const m = require("../middleware");
 
@@ -110,39 +111,23 @@ router.get("/wallet/balances", m.wrap(async (req, res) => {
   }));
   let totalUsd = 0;
   try {
-    const prices = await pricesFor(results);
+    const symbols = new Set();
+    for (const result of results) {
+      symbols.add(result.nativeSymbol);
+      for (const token of result.tokens || []) symbols.add(token.symbol);
+    }
+    const usd = await prices.usdFor(symbols);
     for (const result of results) {
       for (const token of result.tokens || []) {
-        const price = prices[(token.symbol || "").toUpperCase()];
+        const price = usd[(token.symbol || "").toUpperCase()];
         if (price) { token.usd = Number(token.balance) * price; totalUsd += token.usd; }
       }
-      const nativePrice = prices[(result.nativeSymbol || "").toUpperCase()];
+      const nativePrice = usd[(result.nativeSymbol || "").toUpperCase()];
       if (nativePrice) { result.nativeUsd = Number(result.native) * nativePrice; totalUsd += result.nativeUsd; }
     }
   } catch { /* valuation optional */ }
   res.json({ wallets: results, totalUsd: Math.round(totalUsd * 100) / 100 });
 }));
-
-const PRICE_IDS = { ETH: "ethereum", BTC: "bitcoin", SOL: "solana", BNB: "binancecoin", POL: "polygon-ecosystem-token", AVAX: "avalanche-2", USDT: "tether", USDC: "usd-coin", DAI: "dai", WETH: "weth", WBTC: "wrapped-bitcoin", LINK: "chainlink", UNI: "uniswap", PEPE: "pepe", SHIB: "shiba-inu", MATIC: "matic-network", CAKE: "pancakeswap-token", ARB: "arbitrum", OP: "optimism", cbBTC: "coinbase-wrapped-btc", WBNB: "wbnb", BTCB: "bitcoin-bep2", WAVAX: "wrapped-avax", "WETH.E": "weth", JUP: "jupiter-exchange-solana", BONK: "bonk", WIF: "dogwifcoin", PYTH: "pyth-network", JTO: "jito-governance-token", RAY: "raydium", RENDER: "render-token", BUSD: "binance-usd" };
-let priceCache = { at: 0, data: {} };
-async function pricesFor(results) {
-  const symbols = new Set();
-  for (const result of results) {
-    symbols.add(result.nativeSymbol);
-    for (const token of result.tokens || []) symbols.add(token.symbol);
-  }
-  const keys = [...symbols].map((symbol) => [symbol, PRICE_IDS[String(symbol).toUpperCase()]]).filter(([, id]) => id);
-  if (!keys.length) return {};
-  if (Date.now() - priceCache.at < 120000) return priceCache.data;
-  const ids = [...new Set(keys.map(([, id]) => id))].join(",");
-  const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`, { signal: AbortSignal.timeout(6000) });
-  if (!response.ok) throw new Error("Price feed unavailable.");
-  const json = await response.json();
-  const out = {};
-  for (const [symbol, id] of keys) if (json[id]?.usd) out[String(symbol).toUpperCase()] = json[id].usd;
-  priceCache = { at: Date.now(), data: out };
-  return out;
-}
 
 // ---------------------------------------------------------------- approvals
 router.post("/approvals/:id/confirm", m.wrap(async (req, res) => {

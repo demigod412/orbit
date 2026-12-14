@@ -13,6 +13,9 @@
     "test:flows": "node test-flows.js",
     "test:wallet": "node test-wallet-auth.js",
     "test:indexer": "node test-indexer.js",
+    "test:fork:evm": "node test-fork-evm.js",
+    "test:fork:solana": "node test-fork-solana.js",
+    "test:fork": "node test-fork-evm.js && node test-fork-solana.js",
     "build:wc": "esbuild build/walletconnect-entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:process.env.NODE_ENV=\"production\" --outfile=public/vendor/walletconnect.iife.js"
   },
   "engines": {
@@ -29,6 +32,7 @@
     "helmet": "^8.0.0",
     "node-sqlite3-wasm": "^0.8.62",
     "nodemailer": "^6.9.16",
+    "tronweb": "^5.3.5",
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
@@ -36,6 +40,7 @@
     "@reown/appkit-adapter-ethers": "^2.0.0",
     "@reown/appkit-adapter-solana": "^2.0.0",
     "esbuild": "^0.28.2",
-    "playwright": "^1.66.0"
+    "playwright": "^1.66.0",
+    "solc": "^0.8.39"
   }
 }

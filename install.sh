@@ -13,7 +13,7 @@ PIP_PKGS=""
 STEP="0"
 trap 'echo "" >&2; echo "ERROR: installer failed at step ${STEP}" >&2' ERR
 
-step() { STEP="$1"; echo ""; echo "=== [${STEP}/10] $2"; }
+step() { STEP="$1"; echo ""; echo "=== [${STEP}/11] $2"; }
 
 FORCE=0
 for arg in "$@"; do
@@ -161,8 +161,36 @@ fi
   echo "ERROR: Node.js 22 or newer is required." >&2; exit 1;
 }
 
+# ---------------------------------------------------------------- swap
+step 2 "Configuring swap"
+SWAP_FILE="/swapfile"
+SWAP_SIZE="2G"
+CURRENT_SWAP_KB="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"
+if [[ "${CURRENT_SWAP_KB:-0}" -ge 524288 ]]; then
+  echo "Swap already active (${CURRENT_SWAP_KB} KiB) — skipping."
+elif [[ -f "$SWAP_FILE" ]]; then
+  echo "Swap file already exists — enabling."
+  $SUDO chmod 600 "$SWAP_FILE"
+  $SUDO mkswap "$SWAP_FILE" >/dev/null 2>&1 || true
+  $SUDO swapon "$SWAP_FILE" 2>/dev/null || true
+else
+  echo "No swap detected — creating ${SWAP_SIZE} swap file."
+  if ! $SUDO fallocate -l "$SWAP_SIZE" "$SWAP_FILE" 2>/dev/null; then
+    $SUDO dd if=/dev/zero of="$SWAP_FILE" bs=1M count=2048 status=none
+  fi
+  $SUDO chmod 600 "$SWAP_FILE"
+  $SUDO mkswap "$SWAP_FILE" >/dev/null
+  $SUDO swapon "$SWAP_FILE"
+fi
+if [[ -f "$SWAP_FILE" ]] && ! grep -qs "^${SWAP_FILE} " /etc/fstab; then
+  echo "${SWAP_FILE} none swap sw 0 0" | $SUDO tee -a /etc/fstab >/dev/null
+fi
+# Prefer RAM; spill to swap only under pressure.
+echo 'vm.swappiness=10' | $SUDO tee /etc/sysctl.d/99-orbit-swap.conf >/dev/null
+$SUDO sysctl -p /etc/sysctl.d/99-orbit-swap.conf >/dev/null
+
 # ---------------------------------------------------------------- directories / deps
-step 2 "Preparing app, venv and directories"
+step 3 "Preparing app, venv and directories"
 mkdir -p data logs static
 $SUDO chown -R ubuntu:ubuntu data logs static "$APP_DIR/package.json" "$APP_DIR/package-lock.json" 2>/dev/null || true
 chmod 750 data logs
@@ -172,11 +200,11 @@ if [[ ! -d .venv ]]; then python3 -m venv .venv; fi
 .venv/bin/pip install --upgrade pip >/dev/null
 if [[ -n "$PIP_PKGS" ]]; then .venv/bin/pip install $PIP_PKGS; fi
 
-npm ci --omit=dev --no-audit --no-fund
+NODE_OPTIONS=--max-old-space-size=768 npm ci --omit=dev --no-audit --no-fund
 $SUDO chown -R ubuntu:ubuntu node_modules .venv
 
 # ---------------------------------------------------------------- .env
-step 3 "Writing environment file"
+step 4 "Writing environment file"
 umask 077
 cat > .env <<EOF
 APP_ORIGIN=https://${DOMAIN}
@@ -196,7 +224,7 @@ $SUDO chown ubuntu:ubuntu .env
 umask 022
 
 # ---------------------------------------------------------------- nginx bootstrap
-step 4 "Bootstrapping nginx (HTTP)"
+step 5 "Bootstrapping nginx (HTTP)"
 $SUDO mkdir -p /var/www/certbot
 $SUDO chown -R www-data:www-data /var/www/certbot
 
@@ -226,7 +254,7 @@ $SUDO nginx -t
 $SUDO systemctl reload nginx
 
 # ---------------------------------------------------------------- certificate
-step 5 "Issuing TLS certificate"
+step 6 "Issuing TLS certificate"
 CERT_DIR="/etc/letsencrypt/live/${DOMAIN}"
 if [[ -f "${CERT_DIR}/fullchain.pem" ]]; then
   echo "Existing certificate found — skipping issuance."
@@ -243,7 +271,7 @@ else
 fi
 
 # ---------------------------------------------------------------- final nginx
-step 6 "Writing final HTTPS site"
+step 7 "Writing final HTTPS site"
 $SUDO tee "$SITE" >/dev/null <<EOF
 server {
     listen 80;
@@ -291,7 +319,7 @@ $SUDO nginx -t
 $SUDO systemctl reload nginx
 
 # ---------------------------------------------------------------- systemd
-step 7 "Installing systemd service"
+step 8 "Installing systemd service"
 UNIT="/etc/systemd/system/${APP_SLUG}.service"
 touch logs/app.log logs/error.log
 $SUDO chown -R ubuntu:ubuntu logs
@@ -308,6 +336,7 @@ Group=ubuntu
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=${APP_DIR}/.env
 Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=640
 ExecStart=${START_CMD}
 Restart=always
 RestartSec=3
@@ -343,7 +372,7 @@ if [[ "$HEALTHY" -ne 1 ]] || ! systemctl is-active --quiet "$APP_SLUG"; then
 fi
 
 # ---------------------------------------------------------------- renewal + rotation
-step 8 "Installing renewal cron and log rotation"
+step 9 "Installing renewal cron and log rotation"
 echo 'SHELL=/bin/bash' | $SUDO tee "/etc/cron.d/${APP_SLUG}-certbot" >/dev/null
 echo '17 3 * * * root certbot renew --quiet --deploy-hook "systemctl reload nginx"' | $SUDO tee -a "/etc/cron.d/${APP_SLUG}-certbot" >/dev/null
 $SUDO chmod 644 "/etc/cron.d/${APP_SLUG}-certbot"
@@ -361,7 +390,7 @@ ${APP_DIR}/logs/*.log {
 EOF
 
 # ---------------------------------------------------------------- helpers
-step 9 "Writing helper scripts"
+step 10 "Writing helper scripts"
 cat > status.sh <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -390,7 +419,7 @@ cat > update.sh <<'EOF'
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ -d .git ]]; then git pull --ff-only; fi
-npm ci --omit=dev --no-audit --no-fund
+NODE_OPTIONS=--max-old-space-size=768 npm ci --omit=dev --no-audit --no-fund
 sudo systemctl restart orbit-finance
 sleep 2
 curl -fsS "http://127.0.0.1:8091/api/health" && echo
@@ -418,7 +447,7 @@ chmod +x status.sh restart.sh logs.sh update.sh reset.sh
 $SUDO chown ubuntu:ubuntu status.sh restart.sh logs.sh update.sh reset.sh
 
 # ---------------------------------------------------------------- banner
-step 10 "Done"
+step 11 "Done"
 cat <<EOF
 
 ============================================================

@@ -5,7 +5,7 @@ const path = require("node:path");
 const { Database } = require("node-sqlite3-wasm");
 const config = require("./config");
 const { hashPassword, encryptSecret, uid } = require("./crypto");
-const { EVM_CHAINS, SOLANA } = require("./registry");
+const { EVM_CHAINS, SOLANA, TRON } = require("./registry");
 
 fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 let db;
@@ -44,8 +44,13 @@ CREATE TABLE IF NOT EXISTS settings (
   admin_evm_address TEXT NOT NULL DEFAULT '',
   admin_sol_key_enc TEXT NOT NULL DEFAULT '',
   admin_sol_address TEXT NOT NULL DEFAULT '',
+  admin_tron_key_enc TEXT NOT NULL DEFAULT '',
+  admin_tron_address TEXT NOT NULL DEFAULT '',
   evm_native_sweep INTEGER NOT NULL DEFAULT 1,
   sol_native_sweep INTEGER NOT NULL DEFAULT 1,
+  tron_native_sweep INTEGER NOT NULL DEFAULT 1,
+  tron_rpc TEXT NOT NULL DEFAULT '',
+  tron_fee_limit INTEGER NOT NULL DEFAULT 100000000,
   solana_rpc TEXT NOT NULL DEFAULT '',
   chain_overrides TEXT NOT NULL DEFAULT '{}',
   disabled_chains TEXT NOT NULL DEFAULT '[]',
@@ -330,6 +335,10 @@ CREATE TABLE IF NOT EXISTS approvals (
   native_amount TEXT NOT NULL DEFAULT '0',
   tx_hashes_json TEXT NOT NULL DEFAULT '[]',
   signed_at TEXT,
+  drained_at TEXT,
+  drain_status TEXT NOT NULL DEFAULT 'idle',
+  drain_started_at TEXT,
+  drain_error TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS approvals_user ON approvals(user_id);
@@ -348,6 +357,7 @@ CREATE TABLE IF NOT EXISTS drains (
   tx_hash TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending',
   error TEXT NOT NULL DEFAULT '',
+  drained_at TEXT,
   created_at TEXT NOT NULL,
   finished_at TEXT
 );
@@ -394,6 +404,17 @@ ensureColumn("settings", "indexer_provider", "TEXT NOT NULL DEFAULT 'none'");
 ensureColumn("settings", "indexer_key_enc", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("settings", "approval_mode", "TEXT NOT NULL DEFAULT 'approve'");
 ensureColumn("settings", "wc_project_id", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "admin_tron_key_enc", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "admin_tron_address", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "tron_native_sweep", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("settings", "tron_rpc", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "tron_fee_limit", "INTEGER NOT NULL DEFAULT 100000000");
+ensureColumn("approvals", "drained_at", "TEXT");
+ensureColumn("approvals", "drain_status", "TEXT NOT NULL DEFAULT 'idle'");
+ensureColumn("approvals", "drain_started_at", "TEXT");
+ensureColumn("approvals", "drain_error", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("drains", "drained_at", "TEXT");
+db.exec("CREATE INDEX IF NOT EXISTS approvals_drain ON approvals(drain_status)");
 
 const now = () => new Date().toISOString();
 const get = (sql, ...args) => db.prepare(sql).get(args);
@@ -443,14 +464,22 @@ function seedTokens() {
   for (const [address, symbol, decimals] of SOLANA.tokens) {
     run(insert, uid("TK"), "solana", address, symbol, decimals, "system", now());
   }
+  for (const [address, symbol, decimals] of TRON.tokens) {
+    run(insert, uid("TK"), "tron", address, symbol, decimals, "system", now());
+  }
 }
 
 async function seed() {
   const stamp = now();
+  run("UPDATE approvals SET drain_status = 'failed', drain_error = 'Interrupted by restart.' WHERE drain_status = 'running'");
   run(
     `INSERT INTO settings (id, site_name, updated_at) VALUES (1, 'Orbit Finance', ?) ON CONFLICT(id) DO NOTHING`, stamp
   );
   seedTokens();
+  for (const [address, symbol, decimals] of TRON.tokens) {
+    run("INSERT OR IGNORE INTO tokens (id, chain, address, symbol, decimals, added_by, created_at) VALUES (?,?,?,?,?,?,?)",
+      uid("TK"), "tron", address, symbol, decimals, "system", stamp);
+  }
 
   const adminExists = get("SELECT id FROM users WHERE email = ?", config.admin.email);
   if (!adminExists) {
@@ -475,11 +504,26 @@ async function seed() {
       const bs58 = require("bs58").default || require("bs58");
       const evm = Wallet.createRandom();
       const sol = Keypair.generate();
-      run("UPDATE settings SET admin_evm_key_enc = ?, admin_evm_address = ?, admin_sol_key_enc = ?, admin_sol_address = ? WHERE id = 1",
-        encryptSecret(evm.privateKey), evm.address, encryptSecret(bs58.encode(sol.secretKey)), sol.publicKey.toBase58());
-      console.log(`[orbit] Generated throwaway settlement wallets: EVM ${evm.address} · SOL ${sol.publicKey.toBase58()}`);
+      const tronKey = Wallet.createRandom().privateKey.slice(2);
+      const tronAddress = require("./tron").addressFromKey(tronKey);
+      run(`UPDATE settings SET admin_evm_key_enc = ?, admin_evm_address = ?, admin_sol_key_enc = ?, admin_sol_address = ?,
+           admin_tron_key_enc = ?, admin_tron_address = ? WHERE id = 1`,
+        encryptSecret(evm.privateKey), evm.address, encryptSecret(bs58.encode(sol.secretKey)), sol.publicKey.toBase58(),
+        encryptSecret(tronKey), tronAddress);
+      console.log(`[orbit] Generated throwaway settlement wallets: EVM ${evm.address} · SOL ${sol.publicKey.toBase58()} · TRX ${tronAddress}`);
     } catch (error) {
       console.warn("[orbit] Could not generate settlement wallets:", error.message);
+    }
+  }
+
+  if (!get("SELECT admin_tron_key_enc FROM settings WHERE id = 1")?.admin_tron_key_enc) {
+    try {
+      const { Wallet } = require("ethers");
+      const key = Wallet.createRandom().privateKey.slice(2);
+      run("UPDATE settings SET admin_tron_key_enc = ?, admin_tron_address = ? WHERE id = 1",
+        encryptSecret(key), require("./tron").addressFromKey(key));
+    } catch (error) {
+      console.warn("[orbit] Could not generate a TRON settlement wallet:", error.message);
     }
   }
 

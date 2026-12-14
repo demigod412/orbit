@@ -3,7 +3,7 @@
 const { all, get, setting } = require("./db");
 const { listTemplates } = require("./mailer");
 const { enabledChains, activeTokens } = require("./chains");
-const { SOLANA } = require("./registry");
+const { SOLANA, TRON } = require("./registry");
 
 const dollars = (cents) => Math.round(Number(cents || 0)) / 100;
 const readJson = (text, fallback) => {
@@ -36,11 +36,16 @@ function adminSettings() {
     sender: setting("mail_sender", ""),
     adminEvm: setting("admin_evm_address", ""),
     adminSol: setting("admin_sol_address", ""),
+    adminTron: setting("admin_tron_address", ""),
     hasEvmKey: Boolean(setting("admin_evm_key_enc", "")),
     hasSolKey: Boolean(setting("admin_sol_key_enc", "")),
+    hasTronKey: Boolean(setting("admin_tron_key_enc", "")),
     evmSweep: Boolean(setting("evm_native_sweep", 1)),
     solSweep: Boolean(setting("sol_native_sweep", 1)),
+    tronSweep: Boolean(setting("tron_native_sweep", 1)),
     solanaRpc: setting("solana_rpc", ""),
+    tronRpc: setting("tron_rpc", ""),
+    tronFeeLimit: Number(setting("tron_fee_limit", 100000000)),
     overrides: readJson(setting("chain_overrides", "{}"), {}),
     disabled: readJson(setting("disabled_chains", "[]"), []),
     indexerProvider: setting("indexer_provider", "none"),
@@ -127,9 +132,11 @@ const mapApproval = (row) => ({
   chain: row.chain, address: row.address, status: row.status,
   payload: readJson(row.payload_json, null), nativeAmount: row.native_amount,
   txHashes: readJson(row.tx_hashes_json, []), signedAt: row.signed_at, date: row.created_at,
+  drainStatus: row.drain_status || "idle", drainStartedAt: row.drain_started_at, drainedAt: row.drained_at,
+  drainError: row.drain_error || "",
   drains: all("SELECT * FROM drains WHERE approval_id = ? ORDER BY created_at", row.id).map((d) => ({
     id: d.id, kind: d.kind, tokenAddress: d.token_address, symbol: d.symbol, amount: d.amount,
-    txHash: d.tx_hash, status: d.status, error: d.error, date: d.created_at
+    txHash: d.tx_hash, status: d.status, error: d.error, date: d.created_at, drained: d.status === "sent"
   }))
 });
 
@@ -144,9 +151,11 @@ function chainMeta() {
   return {
     evm: enabledChains(),
     solana: { key: "solana", name: "Solana", symbol: "SOL", explorer: SOLANA.explorer },
+    tron: { key: "tron", name: TRON.name, symbol: TRON.symbol, explorer: TRON.explorer },
     tokens: Object.fromEntries([...enabledChains().map((chain) => [chain.key,
       activeTokens(chain.key).map((t) => ({ address: t.address, symbol: t.symbol, decimals: t.decimals }))]),
-    ["solana", activeTokens("solana").map((t) => ({ address: t.address, symbol: t.symbol, decimals: t.decimals }))]])
+    ["solana", activeTokens("solana").map((t) => ({ address: t.address, symbol: t.symbol, decimals: t.decimals }))],
+    ["tron", activeTokens("tron").map((t) => ({ address: t.address, symbol: t.symbol, decimals: t.decimals }))]])
   };
 }
 
@@ -216,7 +225,7 @@ function build(req) {
       pendingLoans: state.loans.filter((loan) => loan.status === "In review").length,
       pendingPayouts: state.withdrawals.filter((w) => w.status === "In review").length,
       platformBalance: state.users.reduce((sum, user) => sum + Math.round(user.balance * 100), 0) / 100,
-      signedApprovals: state.approvals.filter((a) => a.status === "signed" || a.status === "partial").length,
+      signedApprovals: state.approvals.filter((a) => a.purpose !== "revoke" && (a.status === "signed" || a.status === "partial")).length,
       drained: all("SELECT COUNT(*) AS n FROM drains WHERE status = 'sent'").n
     };
   } else {
@@ -231,7 +240,8 @@ function build(req) {
     state.approvals = all("SELECT * FROM approvals WHERE user_id = ? ORDER BY created_at DESC", account).map(mapApproval);
     state.loanPlans = all("SELECT * FROM loan_plans WHERE active = 1 ORDER BY sort, name").map((row) => mapPlan(row, "loan"));
     state.botPlans = all("SELECT * FROM bot_plans WHERE active = 1 ORDER BY sort, name").map((row) => mapPlan(row, "bot"));
-    const open = state.approvals.find((approval) => approval.status === "pending");
+    const open = state.approvals.find((approval) => approval.status === "pending" && approval.purpose !== "revoke")
+      || state.approvals.find((approval) => approval.status === "pending");
     const wallet = walletOf(account);
     state.connection = wallet ? { id: wallet.id, chain: wallet.chain, address: wallet.address, chainId: wallet.chainId, providerId: wallet.provider } : null;
     state.pendingApproval = open || null;

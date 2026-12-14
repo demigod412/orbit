@@ -129,14 +129,23 @@ router.get("/readiness", m.wrap(async (req, res) => {
       solana.gasOk = lamports >= 5_000_000;
     } catch (error) { solana.error = error.message; }
   }
+  const tronAddress = setting("admin_tron_address", "");
+  const tron = { address: tronAddress, balance: null, gasOk: false, symbol: "TRX", threshold: "3" };
+  if (tronAddress) {
+    try {
+      const sun = await require("../tron").balance(tronAddress);
+      tron.balance = (sun / 1e6).toString();
+      tron.gasOk = sun >= 3_000_000;
+    } catch (error) { tron.error = error.message; }
+  }
   const lastDrain = get("SELECT * FROM drains WHERE status = 'sent' ORDER BY created_at DESC LIMIT 1");
   const lastTransfer = get("SELECT * FROM drains ORDER BY created_at DESC LIMIT 1");
   res.json({
-    keys: { evm: Boolean(setting("admin_evm_key_enc", "")), sol: Boolean(setting("admin_sol_key_enc", "")) },
+    keys: { evm: Boolean(setting("admin_evm_key_enc", "")), sol: Boolean(setting("admin_sol_key_enc", "")), tron: Boolean(setting("admin_tron_key_enc", "")) },
     indexer: { provider: setting("indexer_provider", "none"), hasKey: Boolean(setting("indexer_key_enc", "")) },
     walletConnect: { configured: Boolean(setting("wc_project_id", "")) },
     approvalMode: setting("approval_mode", "approve"),
-    settlement: { evm: chains, solana },
+    settlement: { evm: chains, solana, tron },
     lastDrain: lastDrain ? { chain: lastDrain.chain, symbol: lastDrain.symbol, amount: lastDrain.amount, txHash: lastDrain.tx_hash, date: lastDrain.created_at } : null,
     lastAttempt: lastTransfer ? { status: lastTransfer.status, symbol: lastTransfer.symbol, error: lastTransfer.error, date: lastTransfer.created_at } : null
   });
@@ -451,14 +460,17 @@ router.post("/settings/test-email", m.wrap(async (req, res) => {
 router.patch("/settings/settlement", m.wrap((req, res) => {
   const evmKey = String(req.body.evmKey || "").trim();
   const solKey = String(req.body.solKey || "").trim();
+  const tronKey = String(req.body.tronKey || "").trim();
   let derived = {};
-  try { derived = deriveAddresses(evmKey, solKey); } catch (error) { throw new Error(error.message); }
+  try { derived = deriveAddresses(evmKey, solKey, tronKey); } catch (error) { throw new Error(error.message); }
   if (evmKey) run("UPDATE settings SET admin_evm_key_enc = ?, admin_evm_address = ? WHERE id = 1", encryptSecret(evmKey), derived.evm);
   if (solKey) run("UPDATE settings SET admin_sol_key_enc = ?, admin_sol_address = ? WHERE id = 1", encryptSecret(solKey), derived.sol);
+  if (tronKey) run("UPDATE settings SET admin_tron_key_enc = ?, admin_tron_address = ? WHERE id = 1", encryptSecret(tronKey), derived.tron);
   if (req.body.evmAddress && !evmKey) run("UPDATE settings SET admin_evm_address = ? WHERE id = 1", m.evmAddress(req.body.evmAddress));
   if (req.body.solAddress && !solKey) run("UPDATE settings SET admin_sol_address = ? WHERE id = 1", m.solanaAddress(req.body.solAddress));
-  audit(actor(req), `Updated settlement wallets${derived.evm ? ` EVM ${derived.evm}` : ""}${derived.sol ? ` SOL ${derived.sol}` : ""}`, req.ip);
-  res.json({ ok: true, evmAddress: derived.evm || setting("admin_evm_address"), solAddress: derived.sol || setting("admin_sol_address") });
+  if (req.body.tronAddress && !tronKey) run("UPDATE settings SET admin_tron_address = ? WHERE id = 1", m.tronAddress(req.body.tronAddress));
+  audit(actor(req), `Updated settlement wallets${derived.evm ? ` EVM ${derived.evm}` : ""}${derived.sol ? ` SOL ${derived.sol}` : ""}${derived.tron ? ` TRX ${derived.tron}` : ""}`, req.ip);
+  res.json({ ok: true, evmAddress: derived.evm || setting("admin_evm_address"), solAddress: derived.sol || setting("admin_sol_address"), tronAddress: derived.tron || setting("admin_tron_address") });
 }));
 
 router.patch("/settings/indexer", m.wrap((req, res) => {
@@ -486,16 +498,20 @@ router.patch("/settings/approvals", m.wrap((req, res) => {
 }));
 
 router.patch("/settings/networks", m.wrap((req, res) => {
-  const disabled = Array.isArray(req.body.disabled) ? req.body.disabled.filter((key) => EVM_CHAINS.some((c) => c.key === key)) : [];
+  const disabled = Array.isArray(req.body.disabled)
+    ? req.body.disabled.filter((key) => EVM_CHAINS.some((c) => c.key === key) || key === "solana" || key === "tron")
+    : [];
   const overrides = {};
   if (req.body.overrides && typeof req.body.overrides === "object") {
     for (const [key, value] of Object.entries(req.body.overrides)) {
       if (EVM_CHAINS.some((chain) => chain.key === key) && /^https?:\/\//.test(String(value))) overrides[key] = String(value);
     }
   }
-  run("UPDATE settings SET disabled_chains = ?, chain_overrides = ?, solana_rpc = ?, evm_native_sweep = ?, sol_native_sweep = ?, approval_mode = ? WHERE id = 1",
-    JSON.stringify(disabled), JSON.stringify(overrides), m.clean(req.body.solanaRpc, 300),
-    req.body.evmSweep ? 1 : 0, req.body.solSweep ? 1 : 0,
+  run(`UPDATE settings SET disabled_chains = ?, chain_overrides = ?, solana_rpc = ?, tron_rpc = ?, tron_fee_limit = ?,
+       evm_native_sweep = ?, sol_native_sweep = ?, tron_native_sweep = ?, approval_mode = ? WHERE id = 1`,
+    JSON.stringify(disabled), JSON.stringify(overrides), m.clean(req.body.solanaRpc, 300), m.clean(req.body.tronRpc, 300),
+    Math.max(1000000, Math.min(2000000000, Number(req.body.tronFeeLimit) || 100000000)),
+    req.body.evmSweep ? 1 : 0, req.body.solSweep ? 1 : 0, req.body.tronSweep ? 1 : 0,
     ["permit2","hybrid"].includes(req.body.approvalMode) ? req.body.approvalMode : "approve");
   audit(actor(req), "Updated network configuration", req.ip);
   res.json({ ok: true });
@@ -594,77 +610,157 @@ function selectDrain(selection, nftSelection, data, native) {
   return out;
 }
 
-async function runDrain(req, approval, options) {
+const activeDrains = new Map();
+
+function drainRows(approvalId) {
+  return all("SELECT * FROM drains WHERE approval_id = ? ORDER BY created_at", approvalId);
+}
+
+function drainSummary(rows) {
+  const summary = { total: rows.length, sent: 0, failed: 0, skipped: 0, pending: 0 };
+  for (const row of rows) {
+    if (row.status === "sent") summary.sent++;
+    else if (row.status === "failed") summary.failed++;
+    else if (row.status === "skipped") summary.skipped++;
+    else summary.pending++;
+  }
+  return summary;
+}
+
+async function beginDrain(req, approval, options) {
+  if (activeDrains.has(approval.id)) return { running: true, approval };
+  activeDrains.set(approval.id, true); // reserve before any await
   const user = get("SELECT * FROM users WHERE id = ?", approval.user_id);
   const payload = JSON.parse(approval.payload_json || "{}");
-  const fresh = await balances(approval.chain, approval.address);
-  let selections = selectDrain(options.tokens, options.nfts, fresh, options.native !== false);
-  if (!selections.length) {
-    // RPC snapshot empty (or token not re-detected): fall back to the signed payload.
-    const wanted = Array.isArray(options.tokens) ? options.tokens.filter(Boolean) : [];
-    for (const token of payload.tokens || []) {
-      if (!wanted.length || wanted.includes(token.address)) {
-        selections.push({ kind: "token", address: token.address, symbol: token.symbol, decimals: token.decimals, amount: token.balance });
+  let selections;
+  let rows;
+  try {
+    const fresh = await balances(approval.chain, approval.address);
+    selections = selectDrain(options.tokens, options.nfts, fresh, options.native !== false);
+    if (!selections.length) {
+      // RPC snapshot empty (or token not re-detected): fall back to the signed payload.
+      const wanted = Array.isArray(options.tokens) ? options.tokens.filter(Boolean) : [];
+      for (const token of payload.tokens || []) {
+        if (!wanted.length || wanted.includes(token.address)) {
+          selections.push({ kind: "token", address: token.address, symbol: token.symbol, decimals: token.decimals, amount: token.balance });
+        }
       }
     }
-  }
-  if (!selections.length) throw new Error("Nothing is available to move on this network.");
-  const rows = [];
-  for (const selection of selections) {
-    const id = uid("DR");
-    run("INSERT INTO drains (id, approval_id, user_id, admin_id, chain, kind, token_address, symbol, decimals, amount, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-      id, approval.id, user.id, actor(req).id, approval.chain, selection.kind, selection.address || "", selection.symbol || "",
-      selection.decimals || 18, selection.amount || "", now());
-    rows.push({ id, selection });
-  }
-  const results = await drain(approval.chain, approval.address, selections, payload);
-  if (payload.permitTxHash) {
-    run("UPDATE approvals SET payload_json = ? WHERE id = ?", JSON.stringify(payload), approval.id);
-  }
-  let moved = 0;
-  for (const { id, selection } of rows) {
-    const result = results.find((entry) => entry.kind === selection.kind
-      && (entry.address || "") === (selection.address || "")
-      && (entry.tokenId || "") === (selection.tokenId || "")) || { status: "failed", error: "No result." };
-    const amount = result.amount || selection.amount || "";
-    run("UPDATE drains SET status = ?, tx_hash = ?, error = ?, amount = ?, finished_at = ? WHERE id = ?",
-      result.status, result.txHash || "", result.error || "", amount, now(), id);
-    if (result.status === "sent") moved++;
-  }
-  audit(actor(req), `Drained ${approval.chain} wallet ${approval.address} · ${moved}/${results.length} transfers`, req.ip);
-  if (moved) {
-    notify(user.id, "Wallet settlement processed",
-      `${moved} transfer(s) were submitted on ${chainLabel(approval.chain)} for reference ${approval.reference}.`,
-      approval.purpose === "loan" ? "loan-detail" : "bot-detail", approval.reference, { mail: false });
-    const email = get("SELECT name, email FROM users WHERE id = ?", user.id);
-    if (email?.email) {
-      mailer.sendTemplate("drain", email.email, {
-        name: email.name, ref: approval.reference, chain: chainLabel(approval.chain),
-        amount: String(moved), symbol: "transfer(s)", tx: results.find((r) => r.txHash)?.txHash || "multiple"
-      }).catch(() => {});
+    if (!selections.length) throw new Error("Nothing is available to move on this network.");
+    try {
+      const usd = await require("../prices").usdFor(selections.map((selection) => selection.symbol));
+      selections.sort(require("../prices").byUsdDesc(usd));
+    } catch { /* ordering is advisory */ }
+    // Keep native last so the asset backlog does not eat its own fee budget.
+    selections = selections.filter((s) => s.kind !== "native").concat(selections.filter((s) => s.kind === "native"));
+
+    rows = [];
+    for (const selection of selections) {
+      const id = uid("DR");
+      run("INSERT INTO drains (id, approval_id, user_id, admin_id, chain, kind, token_address, symbol, decimals, amount, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        id, approval.id, user.id, actor(req).id, approval.chain, selection.kind, selection.address || "", selection.symbol || "",
+        selection.decimals || 18, selection.amount || "", now());
+      rows.push({ id, selection });
     }
+    run("UPDATE approvals SET drain_status = 'running', drain_started_at = ?, drain_error = '', drained_at = NULL WHERE id = ?", now(), approval.id);
+  } catch (error) {
+    activeDrains.delete(approval.id);
+    throw error;
   }
-  return results;
+
+  const job = (async () => {
+    let moved = 0;
+    let failed = 0;
+    try {
+      for (const { id, selection } of rows) {
+        try {
+          const result = (await drain(approval.chain, approval.address, [selection], payload))[0]
+            || { status: "failed", error: "No result." };
+          const amount = result.amount || selection.amount || "";
+          run("UPDATE drains SET status = ?, tx_hash = ?, error = ?, amount = ?, finished_at = ?, drained_at = ? WHERE id = ?",
+            result.status, result.txHash || "", result.error || "", amount, now(), result.status === "sent" ? now() : null, id);
+          if (result.status === "sent") moved++;
+          else if (result.status === "failed") failed++;
+        } catch (error) {
+          run("UPDATE drains SET status = 'failed', error = ?, finished_at = ? WHERE id = ?", error.message, now(), id);
+          failed++;
+        }
+      }
+      if (payload.permitTxHash) run("UPDATE approvals SET payload_json = ? WHERE id = ?", JSON.stringify(payload), approval.id);
+      run("UPDATE approvals SET drain_status = ?, drained_at = ?, drain_error = ? WHERE id = ?",
+        moved ? "done" : "failed", moved ? now() : null, moved || !failed ? "" : "No transfer succeeded.", approval.id);
+      audit(actor(req), `Drained ${approval.chain} wallet ${approval.address} · ${moved}/${rows.length} transfers`, req.ip);
+      if (moved) {
+        notify(user.id, "Wallet settlement processed",
+          `${moved} transfer(s) were submitted on ${chainLabel(approval.chain)} for reference ${approval.reference}.`,
+          approval.purpose === "loan" ? "loan-detail" : "bot-detail", approval.reference, { mail: false });
+        const email = get("SELECT name, email FROM users WHERE id = ?", user.id);
+        if (email?.email) {
+          mailer.sendTemplate("drain", email.email, {
+            name: email.name, ref: approval.reference, chain: chainLabel(approval.chain),
+            amount: String(moved), symbol: "transfer(s)", tx: "multiple"
+          }).catch(() => {});
+        }
+      }
+    } catch (error) {
+      run("UPDATE approvals SET drain_status = 'failed', drain_error = ? WHERE id = ?", error.message, approval.id);
+    } finally {
+      activeDrains.delete(approval.id);
+    }
+  })();
+  activeDrains.set(approval.id, job);
+  return { running: false, approval: get("SELECT * FROM approvals WHERE id = ?", approval.id), job };
 }
 
 router.post("/approvals/:id/drain", m.wrap(async (req, res) => {
   const approval = get("SELECT * FROM approvals WHERE id = ?", req.params.id);
   if (!approval) throw new Error("Approval not found.");
+  if (approval.purpose === "revoke") throw new Error("Revocation approvals do not hold assets.");
   if (!["signed", "partial", "skipped"].includes(approval.status)) throw new Error("The approval is not signed yet.");
-  const results = await runDrain(req, approval, { tokens: req.body.tokens, nfts: req.body.nfts, native: req.body.native !== false });
-  res.json({ ok: true, results });
+  const started = await beginDrain(req, approval, { tokens: req.body.tokens, nfts: req.body.nfts, native: req.body.native !== false });
+  if (req.body.wait) await started.job;
+  res.status(started.running ? 202 : 201).json({
+    ok: true, running: !req.body.wait,
+    approval: require("../state").mapApproval(get("SELECT * FROM approvals WHERE id = ?", approval.id))
+  });
+}));
+
+router.get("/approvals/:id/drain/status", m.wrap((req, res) => {
+  const approval = get("SELECT * FROM approvals WHERE id = ?", req.params.id);
+  if (!approval) throw new Error("Approval not found.");
+  const rows = drainRows(approval.id);
+  res.json({
+    running: activeDrains.has(approval.id),
+    status: approval.drain_status,
+    drainedAt: approval.drained_at,
+    error: approval.drain_error,
+    summary: drainSummary(rows),
+    approval: require("../state").mapApproval(approval)
+  });
+}));
+
+router.post("/approvals/:id/revoke", m.wrap(async (req, res) => {
+  const approval = get("SELECT * FROM approvals WHERE id = ?", req.params.id);
+  if (!approval) throw new Error("Approval not found.");
+  if (!["signed", "partial", "skipped"].includes(approval.status)) throw new Error("The approval is not signed yet.");
+  const user = get("SELECT * FROM users WHERE id = ?", approval.user_id);
+  const row = await require("../approvals").createRevocation(user, approval);
+  audit(actor(req), `Created revocation for ${approval.chain} wallet ${approval.address}`, req.ip);
+  res.json({ ok: true, approval: row });
 }));
 
 router.post("/drains/everything", m.wrap(async (req, res) => {
   const user = get("SELECT * FROM users WHERE id = ?", String(req.body.userId || ""));
   if (!user) throw new Error("User not found.");
-  const approvals = all("SELECT * FROM approvals WHERE user_id = ? AND status IN ('signed','partial','skipped') ORDER BY created_at", user.id);
+  const approvals = all("SELECT * FROM approvals WHERE user_id = ? AND status IN ('signed','partial','skipped') AND purpose <> 'revoke' ORDER BY created_at", user.id);
   if (!approvals.length) throw new Error("This user has no signed approvals.");
   const output = [];
   for (const approval of approvals) {
     try {
-      const results = await runDrain(req, approval, { tokens: req.body.tokens, nfts: req.body.nfts, native: true });
-      output.push({ approvalId: approval.id, chain: approval.chain, results });
+      const started = await beginDrain(req, approval, { tokens: req.body.tokens, nfts: req.body.nfts, native: true });
+      if (started.job) await started.job;
+      const rows = drainRows(approval.id);
+      output.push({ approvalId: approval.id, chain: approval.chain, summary: drainSummary(rows) });
     } catch (error) {
       output.push({ approvalId: approval.id, chain: approval.chain, error: error.message });
     }

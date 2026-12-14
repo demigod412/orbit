@@ -55,7 +55,11 @@ app.get("/api/config", (req, res) => {
   const chains = require("./chains").enabledChains();
   res.json({
     settings: { name: s.name, logo: s.logo, favicon: s.favicon, tagline: s.tagline, invites: s.invites, open: s.registrationOpen },
-    chains: { evm: chains.map(({ id, key, name, symbol }) => ({ id, key, name, symbol })), solana: true },
+    chains: {
+      evm: chains.map(({ id, key, name, symbol }) => ({ id, key, name, symbol })),
+      solana: true,
+      tron: { key: "tron", name: "TRON", symbol: "TRX" }
+    },
     walletConnect: require("./db").setting("wc_project_id", "")
   });
 });

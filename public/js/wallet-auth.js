@@ -12,6 +12,7 @@
 
   async function chainKeyFor(selection) {
     if (selection.chain === "solana") return "solana";
+    if (selection.chain === "tron") return "tron";
     const chains = await config();
     const id = Number.parseInt(String(selection.chainId || "").replace(/^0x/i, "16"), 16)
       || Number.parseInt(String(selection.chainId || ""), 10);
@@ -30,6 +31,9 @@
       const result = await selection.provider.signMessage(bytes, "utf8");
       const raw = result?.signature || result;
       signature = btoa(String.fromCharCode(...new Uint8Array(raw)));
+    } else if (chain === "tron") {
+      const tw = selection.provider.defaultAddress ? selection.provider : selection.provider.tronWeb;
+      signature = await tw.trx.signMessage(nonce.message);
     } else {
       signature = await selection.provider.request({
         method: "personal_sign",

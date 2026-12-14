@@ -42,24 +42,39 @@ function safeEqual(left, right) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function key() {
+// Key material is stretched with scrypt so a weak APP_SECRET still yields a
+// usable 256-bit key. v1 was a plain SHA-256 digest; v2 uses the KDF.
+const KDF_SALT = "orbit-finance/app-secret/v1";
+let stretchedKey = null;
+
+function legacyKey() {
   return crypto.createHash("sha256").update(config.secret).digest();
+}
+
+function derivedKey() {
+  if (!stretchedKey) {
+    stretchedKey = crypto.scryptSync(String(config.secret), KDF_SALT, KEY_LEN, {
+      N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P
+    });
+  }
+  return stretchedKey;
 }
 
 function encryptSecret(plain) {
   if (!plain) return "";
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key(), iv);
+  const cipher = crypto.createCipheriv("aes-256-gcm", derivedKey(), iv);
   const data = Buffer.concat([cipher.update(String(plain), "utf8"), cipher.final()]);
-  return `v1$${b64(iv)}$${b64(data)}$${b64(cipher.getAuthTag())}`;
+  return `v2$${b64(iv)}$${b64(data)}$${b64(cipher.getAuthTag())}`;
 }
 
 function decryptSecret(payload) {
   if (!payload) return "";
   try {
     const [version, iv, data, tag] = String(payload).split("$");
-    if (version !== "v1") return "";
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64url"));
+    const key = version === "v2" ? derivedKey() : version === "v1" ? legacyKey() : null;
+    if (!key) return "";
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
     decipher.setAuthTag(Buffer.from(tag, "base64url"));
     return Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8");
   } catch {
