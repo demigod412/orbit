@@ -28,31 +28,49 @@ function instance(options) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function read(app) {
+  const evmAddress = app.getAddress("eip155");
+  if (evmAddress) {
+    const provider = app.getWalletProvider();
+    let chainId = null;
+    try { chainId = await provider.request({ method: "eth_chainId" }); } catch { chainId = app.getChainId(); }
+    if (typeof chainId === "string" && chainId.includes(":")) {
+      chainId = `0x${Number(chainId.split(":").pop()).toString(16)}`;
+    }
+    return { id: "walletconnect", name: "WalletConnect", chain: "evm", address: evmAddress, chainId, provider };
+  }
+  const solAddress = app.getAddress("solana");
+  if (solAddress) {
+    return { id: "walletconnect", name: "WalletConnect", chain: "solana", address: solAddress, chainId: "mainnet", provider: app.getWalletProvider() };
+  }
+  return null;
+}
+
 async function connect(options) {
   const app = instance(options);
   await app.open({ view: "Connect" });
   for (let attempt = 0; attempt < 150; attempt++) {
     await wait(1000);
-    const evmAddress = app.getAddress("eip155");
-    if (evmAddress) {
-      const provider = app.getWalletProvider();
-      let chainId = null;
-      try { chainId = await provider.request({ method: "eth_chainId" }); } catch { chainId = app.getChainId(); }
-      if (typeof chainId === "string" && chainId.includes(":")) {
-        chainId = `0x${Number(chainId.split(":").pop()).toString(16)}`;
-      }
-      return { id: "walletconnect", name: "WalletConnect", chain: "evm", address: evmAddress, chainId, provider };
-    }
-    const solAddress = app.getAddress("solana");
-    if (solAddress) {
-      return { id: "walletconnect", name: "WalletConnect", chain: "solana", address: solAddress, chainId: "mainnet", provider: app.getWalletProvider() };
-    }
+    const result = await read(app);
+    if (result) return result;
   }
   throw new Error("Wallet connection timed out.");
+}
+
+// Re-attach the persisted WalletConnect session after a reload or an app switch.
+async function restore(options) {
+  if (!options?.projectId) return null;
+  const app = instance(options);
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const result = await read(app);
+    if (result) return result;
+    await wait(200);
+  }
+  return null;
 }
 
 async function disconnect() {
   try { await modal?.disconnect(); } catch { /* ignore */ }
 }
 
-window.OrbitWC = { connect, disconnect, available: () => true };
+window.OrbitWC = { connect, restore, disconnect, available: () => true };

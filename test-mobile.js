@@ -20,11 +20,22 @@ const base = "http://127.0.0.1:3000";
   console.log("deeplink count:", links.length);
   console.log("metamask link:", links[0]);
 
-  await bare.route("**/metamask.app.link/**", (route) => route.fulfill({ body: "<h1>MetaMask</h1>", contentType: "text/html" }));
+  const launch = (id) => bare.evaluate((wallet) => window.OrbitWallet.walletLaunchUrl(wallet, "https://orbit.test/auth.html?wallet=" + wallet), id);
+  const androidIntent = await launch("metamask");
+  console.log("android intent:", androidIntent.slice(0, 130));
+  console.log("intent opens app package:", androidIntent.includes("package=io.metamask"));
+  console.log("intent fallback set:", androidIntent.includes("S.browser_fallback_url="));
+  console.log("trust scheme:", (await launch("trust")).slice(0, 80));
+  console.log("tronlink intent:", (await launch("tronlink")).slice(0, 110));
   await bare.click("[data-wallet-choice='metamask']");
-  await bare.waitForURL(/metamask\.app\.link/);
-  console.log("navigated to:", bare.url().slice(0, 120));
   await plain.close();
+
+  const iphone = await browser.newContext({ ...devices["iPhone 13"] });
+  const ios = await iphone.newPage();
+  await ios.goto(base + "/auth.html");
+  console.log("ios scheme:", await ios.evaluate(() => window.OrbitWallet.walletLaunchUrl("trust", "https://orbit.test/auth.html")));
+  console.log("ios tronlink:", await ios.evaluate(() => window.OrbitWallet.walletLaunchUrl("tronlink", "https://orbit.test/auth.html")));
+  await iphone.close();
 
   // 2. Mobile browser inside a wallet app: the connect intent resumes and the
   //    return params are stripped after a successful connection.

@@ -44,6 +44,7 @@
 .wallet-wc .bi { font-size:1.3rem; color: var(--picker-muted); }
 .wallet-deeplinks { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:10px; font-size:.76rem; color: var(--picker-muted); }
 .wallet-deeplinks a { color: var(--picker-text); text-decoration:underline; text-underline-offset:2px; }
+.wallet-app-hint { margin:8px 0 0; font-size:.7rem; line-height:1.4; color: var(--picker-muted); }
 .wallet-connected { display:grid; gap:9px; margin-top:10px; padding:12px; border:1px solid var(--picker-edge); border-radius:11px; background:var(--picker-hover); }
 .wallet-connected-label { margin:0; font-size:.76rem; font-weight:700; letter-spacing:.02em; text-transform:uppercase; color:var(--picker-muted); }
 .wallet-connected-address { display:flex; align-items:center; gap:9px; font-family:var(--basalt-mono,monospace); font-size:.85rem; }

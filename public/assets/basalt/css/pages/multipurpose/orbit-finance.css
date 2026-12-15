@@ -33,6 +33,9 @@
 .site-button-quiet { color: var(--site-text); background: #b79abd0c; }
 .site-button-quiet:hover { color: var(--site-text); background: #b79abd22; border-color: #e6d6ff54; }
 .site-header .site-button { min-height: 40px; flex-shrink: 0; }
+.site-header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.site-header-signin { padding: 8px 2px; color: var(--site-text); font-size: .87rem; font-weight: 650; }
+.site-header-signin:hover { color: var(--site-purple); }
 .site-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .site-hero { position: relative; display: grid; grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr); align-items: center; min-height: 560px; isolation: isolate; }
 .site-hero-copy { position: relative; z-index: 1; padding: 55px 0 68px; }
@@ -113,6 +116,9 @@
   .site-wrap { width: calc(100% - 32px); }
   .site-header-inner { min-height: 0; }
   .site-header .site-button { padding-inline: 8px; font-size: .76rem; min-height: 36px; }
+  .site-header-actions { gap: 7px; }
+  .site-header-signin { padding-inline: 0; font-size: .8rem; }
+  .site-header-actions [data-connect-wallet] span { display: none; }
   .site-brand { gap: 7px; font-size: 1rem; }
   .site-mark { width: 32px; height: 32px; }
   .site-hero, .site-products, .site-split, .site-steps, .site-faq { grid-template-columns: minmax(0, 1fr); }

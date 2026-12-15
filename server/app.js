@@ -20,13 +20,24 @@ const allowedConnect = new Set(["'self'"]);
 function addOrigin(url) {
   try { allowedConnect.add(new URL(url).origin); } catch { /* ignore */ }
 }
-for (const chain of require("./chains").enabledChains()) addOrigin(chain.rpc);
+const chainsModule = require("./chains");
+for (const chain of chainsModule.enabledChains()) addOrigin(chain.rpc);
 addOrigin(require("./registry").SOLANA.rpc);
 addOrigin(require("./registry").TRON.rpc);
+addOrigin(chainsModule.rpcFor("solana"));
+addOrigin(chainsModule.rpcFor("tron"));
 allowedConnect.add("https://api.coingecko.com");
 allowedConnect.add("https://api.mainnet-beta.solana.com");
-allowedConnect.add("wss://relay.walletconnect.com");
-allowedConnect.add("wss://relay.walletconnect.org");
+// WalletConnect / Reown AppKit relay, explorer and verification hosts.
+for (const origin of [
+  "wss://relay.walletconnect.com", "wss://relay.walletconnect.org",
+  "wss://*.walletconnect.com", "wss://*.walletconnect.org",
+  "https://rpc.walletconnect.com", "https://explorer-api.walletconnect.com",
+  "https://pulse.walletconnect.org", "https://pulse.walletconnect.com",
+  "https://verify.walletconnect.com", "https://verify.walletconnect.org",
+  "https://api.web3modal.com", "https://api.web3modal.org",
+  "https://*.reown.com"
+]) allowedConnect.add(origin);
 
 app.use(helmet({
   contentSecurityPolicy: {
@@ -37,7 +48,8 @@ app.use(helmet({
       "img-src": ["'self'", "data:", "blob:", "https:"],
       "font-src": ["'self'", "data:"],
       "connect-src": [...allowedConnect],
-      "frame-src": ["'self'", "https://challenges.cloudflare.com", "https://hcaptcha.com", "https://*.hcaptcha.com"],
+      "frame-src": ["'self'", "https://challenges.cloudflare.com", "https://hcaptcha.com", "https://*.hcaptcha.com",
+        "https://verify.walletconnect.com", "https://verify.walletconnect.org", "https://secure.walletconnect.com"],
       "frame-ancestors": ["'self'"],
       "base-uri": ["'self'"],
       "form-action": ["'self'"]
@@ -71,8 +83,8 @@ app.get("/api/config", (req, res) => {
     settings: { name: s.name, logo: s.logo, favicon: s.favicon, tagline: s.tagline, invites: s.invites, open: s.registrationOpen },
     chains: {
       evm: chains.map(({ id, key, name, symbol, explorer, rpc }) => ({ id, key, name, symbol, explorer, rpc })),
-      solana: true,
-      tron: { key: "tron", name: "TRON", symbol: "TRX" }
+      solana: { key: "solana", rpc: require("./chains").rpcFor("solana") },
+      tron: { key: "tron", name: "TRON", symbol: "TRX", rpc: require("./chains").rpcFor("tron") }
     },
     walletConnect: db.setting("wc_project_id", ""),
     formToken: guard.formToken(),

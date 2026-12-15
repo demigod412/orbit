@@ -926,5 +926,5 @@ function deriveAddresses(evmKey, solKey, tronKey) {
 module.exports = {
   balances, buildApproval, buildNativeSweep, submitSolana, drain, deriveAddresses,
   enabledChains, chainInfo, evmProvider, solanaConnection, activeTokens, adminEvmWallet,
-  solanaChunkedTransactions, SOLANA_IX_PER_TX
+  solanaChunkedTransactions, SOLANA_IX_PER_TX, rpcFor
 };

@@ -10,12 +10,12 @@
   <link rel="stylesheet" href="assets/basalt/css/bootstrap.css">
   <link rel="stylesheet" href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
   <link rel="stylesheet" href="assets/basalt/css/basalt.css">
-  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-finance.css">
-  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-wallet.css">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-finance.css?v=mobile4">
+  <link rel="stylesheet" href="assets/basalt/css/pages/multipurpose/orbit-wallet.css?v=mobile3">
   <script defer src="js/api.js"></script>
   <script defer src="js/wallet-auth.js"></script>
   <script defer src="js/landing-boot.js"></script>
-  <script defer src="assets/basalt/js/pages/multipurpose/orbit-wallet.js"></script>
+  <script defer src="assets/basalt/js/pages/multipurpose/orbit-wallet.js?v=mobile3"></script>
   <script defer src="assets/basalt/js/pages/multipurpose/orbit-landing.js"></script>
 </head>
 <body class="orbit-site" id="top">
@@ -24,7 +24,11 @@
     <div class="site-wrap site-header-inner">
       <a class="site-brand" href="#top"><span class="site-mark"><i class="bi bi-bezier2" aria-hidden="true"></i></span><span data-site-name>Orbit Finance</span></a>
       <nav class="site-nav" aria-label="Page sections"><a href="#products">Products</a><a href="#markets">Markets</a><a href="#eligibility">Eligibility</a><a href="#faq">FAQ</a></nav>
-      <button class="site-button site-button-quiet" type="button" data-connect-wallet><i class="bi bi-wallet2" aria-hidden="true"></i> <span>Connect wallet</span></button>
+      <div class="site-header-actions">
+        <a class="site-header-signin" href="auth.html">Sign in</a>
+        <a class="site-button site-button-primary" href="auth.html#register">Sign up</a>
+        <button class="site-button site-button-quiet" type="button" data-connect-wallet aria-label="Connect wallet"><i class="bi bi-wallet2" aria-hidden="true"></i> <span>Connect wallet</span></button>
+      </div>
     </div>
   </header>
 

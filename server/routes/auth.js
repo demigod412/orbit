@@ -66,8 +66,24 @@ router.get("/wallet/nonce", m.wrap((req, res) => {
   run("DELETE FROM wallet_nonces WHERE expires_at < ?", stamp.toISOString());
   run("INSERT INTO wallet_nonces (id, chain, address, nonce, message, expires_at, created_at) VALUES (?,?,?,?,?,?,?)",
     uid("WN"), key, address, nonce, message, new Date(stamp.getTime() + 5 * 60000).toISOString(), stamp.toISOString());
+  res.setHeader("Cache-Control", "no-store");
   res.json({ nonce, message, address, chain: key });
 }));
+
+// Smart-contract wallets (Safe, account-abstraction) return an EIP-1271
+// signature that does not recover to an EOA, so fall back to the contract.
+const EIP1271_ABI = ["function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)"];
+async function isValidContractSignature(key, address, message, signature) {
+  try {
+    const provider = new ethers.JsonRpcProvider(require("../chains").rpcFor(key), undefined, { staticNetwork: true });
+    const contract = new ethers.Contract(address, EIP1271_ABI, provider);
+    const magic = await Promise.race([
+      contract.isValidSignature(ethers.hashMessage(message), signature),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 6000))
+    ]);
+    return magic === "0x1626ba7e";
+  } catch { return false; }
+}
 
 function findWalletUser(chain, address) {
   if (chain === "solana" || chain === "tron") {
@@ -124,7 +140,10 @@ router.post("/wallet/verify", m.wrap(async (req, res) => {
   } else {
     let recovered = "";
     try { recovered = ethers.verifyMessage(row.message, signature); } catch { recovered = ""; }
-    if (!recovered || recovered.toLowerCase() !== address.toLowerCase()) throw new Error("The EVM signature is not valid.");
+    if ((!recovered || recovered.toLowerCase() !== address.toLowerCase())
+      && !(await isValidContractSignature(key, address, row.message, signature))) {
+      throw new Error("The EVM signature is not valid.");
+    }
   }
   run("UPDATE wallet_nonces SET consumed_at = ? WHERE id = ?", new Date().toISOString(), row.id);
 
@@ -149,8 +168,13 @@ router.post("/wallet/remember", m.wrap((req, res) => {
   if (!row) throw new Error("Remembered session expired.");
   const user = get("SELECT * FROM users WHERE id = ? AND disabled = 0", row.user_id);
   if (!user) throw new Error("Account unavailable.");
+  // Single-use: rotate on every restore so a copied token stops working.
+  run("DELETE FROM wallet_remember WHERE id = ?", row.id);
   sessions.create(req, res, user.id, WALLET_SESSION_DAYS);
-  res.json({ ok: true });
+  const remember = randomToken(32);
+  run("INSERT INTO wallet_remember (id, user_id, token_hash, expires_at, created_at) VALUES (?,?,?,?,?)",
+    uid("WR"), user.id, sha256(remember), new Date(Date.now() + WALLET_SESSION_DAYS * 86400000).toISOString(), new Date().toISOString());
+  res.json({ ok: true, remember });
 }));
 
 function codeRow(email, purpose) {
