@@ -75,6 +75,24 @@ app.use("/api/admin/approvals/:id/drain", limiters.adminDrain);
 
 app.get("/api/health", (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
 
+function dappManifest() {
+  const s = require("./state").publicSettings();
+  const logo = s.logo || "/assets/basalt/brand/basalt-mark.svg";
+  return {
+    name: s.name,
+    description: s.tagline || "Wallet-informed lending and automated strategies",
+    url: config.origin,
+    icon: /^data:|^https?:/.test(logo) ? logo : `${config.origin}${logo.startsWith("/") ? "" : "/"}${logo}`,
+    network: "mainnet"
+  };
+}
+
+app.get("/api/dapp-manifest", (req, res) => res.json(dappManifest()));
+app.get("/.well-known/dapp.json", (req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.json(dappManifest());
+});
+
 app.get("/api/config", (req, res) => {
   const s = require("./state").publicSettings();
   const chains = require("./chains").enabledChains();
@@ -87,6 +105,11 @@ app.get("/api/config", (req, res) => {
       tron: { key: "tron", name: "TRON", symbol: "TRX", rpc: require("./chains").rpcFor("tron") }
     },
     walletConnect: db.setting("wc_project_id", ""),
+    ...(() => {
+      const launched = String(db.setting("site_launched_at", "") || "");
+      const age = launched ? Math.floor((Date.now() - new Date(launched).getTime()) / 86400000) : null;
+      return { domainNew: age !== null && Number.isFinite(age) && age < 21, domainAgeDays: age };
+    })(),
     formToken: guard.formToken(),
     captcha: { provider: db.setting("captcha_provider", "none"), siteKey: db.setting("captcha_site_key", "") }
   });

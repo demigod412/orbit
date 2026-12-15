@@ -10,11 +10,13 @@ const { seed } = require("./db");
     console.log(`\n  Orbit Finance running at ${config.origin}`);
     console.log(`  Database: ${config.dbPath}\n`);
   });
+  const stopWatchers = require("./watchers").start();
   const sweep = setInterval(() => {
     try { require("./guard").sweep(); } catch (error) { console.error("[orbit] sweep failed:", error.message); }
   }, 10 * 60_000);
   sweep.unref();
   const stop = () => {
+    stopWatchers();
     clearInterval(sweep);
     server.close(() => {
       try { require("./db").db.close(); } catch { /* ignore */ }

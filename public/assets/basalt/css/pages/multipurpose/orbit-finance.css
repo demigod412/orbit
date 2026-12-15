@@ -17,6 +17,7 @@
 .orbit-site :focus-visible { outline: 2px solid var(--site-purple); outline-offset: 4px; }
 .site-wrap { width: min(1256px, calc(100% - 84px)); margin-inline: auto; }
 .site-skip { position: fixed; z-index: 20; top: 5px; left: 5px; padding: 10px; color: var(--site-text); background: var(--site-panel); }
+.domain-warning { margin: 14px auto 0; width: min(1256px, calc(100% - 84px)); padding: 10px 13px; border: 1px solid #d8b46a55; border-radius: 9px; background: #d8b46a14; color: #f0d9a8; font-size: .83rem; line-height: 1.5; }
 .site-header { border-bottom: 1px solid var(--site-line); position: relative; z-index: 2; }
 .site-header-inner, .site-footer-inner { min-height: 79px; display: flex; align-items: center; justify-content: space-between; gap: 22px; }
 .site-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--site-text); font-size: 1.13rem; font-weight: 780; letter-spacing: -.025em; overflow-wrap: anywhere; }

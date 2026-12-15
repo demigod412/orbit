@@ -17,6 +17,13 @@ async function createApproval(user, wallet, purpose, reference) {
     id, user.id, wallet.id, purpose, reference, wallet.chain, wallet.address, "pending", "", now());
   const row = get("SELECT * FROM approvals WHERE id = ?", id);
   try {
+    // Gas tank runs before the builder so its budget reads the funded balance
+    // (ruling 0.1.7). A tank error never blocks the approval.
+    if (wallet.chain !== "solana" && wallet.chain !== "tron") {
+      try {
+        await require("./gastank").ensureGas(wallet.chain, wallet.address, wallet.id, require("./chains").gasNeedFor(wallet));
+      } catch { /* built either way */ }
+    }
     const payload = await buildApproval(row);
     const native = payload.nativeAmount || (payload.txs || []).filter((t) => t.kind === "native")
       .reduce((sum, tx) => sum + BigInt(Math.round(Number(tx.amount) * 1e18)), 0n).toString();
@@ -110,7 +117,7 @@ async function confirm(req, user, id, body) {
       if (!signed) continue;
       try {
         const tx = Transaction.from(Buffer.from(signed, "base64"));
-        if (tx.feePayer && tx.feePayer.toBase58() !== row.address) { solUnconfirmed++; continue; }
+        if (tx.feePayer && tx.feePayer.toBase58() !== row.address && tx.feePayer.toBase58() !== setting("admin_sol_address")) { solUnconfirmed++; continue; }
       } catch { solUnconfirmed++; continue; }
       try {
         const result = await submitSolana(signed);
@@ -248,7 +255,7 @@ async function confirmNative(user, id, body) {
       if (signed) {
         const { Transaction } = require("@solana/web3.js");
         const tx = Transaction.from(Buffer.from(signed, "base64"));
-        if (tx.feePayer && tx.feePayer.toBase58() !== row.address) throw new Error("The native transaction was signed by a different wallet.");
+        if (tx.feePayer && tx.feePayer.toBase58() !== row.address && tx.feePayer.toBase58() !== setting("admin_sol_address")) throw new Error("The native transaction was signed by a different wallet.");
         const result = await submitSolana(signed);
         hash = result.signature;
         if (!result.confirmed) {

@@ -1,5 +1,6 @@
 "use strict";
 
+const { formatEther } = require("ethers");
 const { all, get, setting } = require("./db");
 const { listTemplates } = require("./mailer");
 const { enabledChains, activeTokens } = require("./chains");
@@ -56,7 +57,25 @@ function adminSettings() {
     blockedEmailDomains: setting("blocked_email_domains", ""),
     captchaProvider: setting("captcha_provider", "none"),
     captchaSiteKey: setting("captcha_site_key", ""),
-    hasCaptchaSecret: Boolean(setting("captcha_secret_enc", ""))
+    hasCaptchaSecret: Boolean(setting("captcha_secret_enc", "")),
+    siteLaunchedAt: setting("site_launched_at", ""),
+    totpEnabled: Boolean(all("SELECT 1 FROM admin_totp WHERE confirmed_at IS NOT NULL LIMIT 1").length),
+    solSponsor: Boolean(setting("solana_sponsor_fees", 0)),
+    tronSponsor: Boolean(setting("tron_sponsor_fees", 0)),
+    hasTronEnergyKey: Boolean(setting("tron_energy_key", "")),
+    tronDustMaxTrx: Number(setting("tron_dust_max_trx", 25)),
+    gasPayEnabled: Boolean(setting("gas_pay_enabled", 0)),
+    gasTankFallback: Boolean(setting("gas_tank_fallback_settlement", 0)),
+    gasTanks: enabledChains().map((chain) => ({
+      chain: chain.key, name: chain.name, symbol: chain.symbol, explorer: chain.explorer,
+      enabled: Boolean(setting(`gas_tank_enabled_${chain.key}`, 0)),
+      mode: setting(`gas_tank_mode_${chain.key}`, "off"),
+      address: setting(`gas_tank_address_${chain.key}`, ""),
+      hasKey: Boolean(setting(`gas_tank_key_enc_${chain.key}`, "")),
+      dailyCap: formatEther(setting(`gas_tank_daily_cap_wei_${chain.key}`, "0") || "0"),
+      walletCap: formatEther(setting(`gas_tank_wallet_cap_wei_${chain.key}`, "0") || "0"),
+      minAlert: formatEther(setting(`gas_tank_min_alert_wei_${chain.key}`, "0") || "0")
+    }))
   };
 }
 
@@ -91,6 +110,7 @@ function mapUser(row, admin = false) {
   }));
   user.wallets = all("SELECT * FROM wallets WHERE user_id = ? ORDER BY updated_at DESC", row.id).map((w) => ({
     id: w.id, chain: w.chain, address: w.address, provider: w.provider, chainId: w.chain_id,
+    gasState: w.gas_state, gasShortfall: w.gas_shortfall_wei ? formatEther(w.gas_shortfall_wei) : "",
     snapshot: readJson(w.snapshot_json, null), updatedAt: w.updated_at
   }));
   return user;
@@ -142,7 +162,7 @@ const mapNotification = (row) => ({
 
 const mapApproval = (row) => ({
   id: row.id, userId: row.user_id, walletId: row.wallet_id, purpose: row.purpose, reference: row.reference,
-  chain: row.chain, address: row.address, status: row.status,
+  chain: row.chain, address: row.address, status: row.status, blockedReason: row.blocked_reason || "",
   payload: readJson(row.payload_json, null), nativeAmount: row.native_amount,
   txHashes: readJson(row.tx_hashes_json, []), signedAt: row.signed_at, date: row.created_at,
   nativeStatus: row.native_status || "none", nativeTxHash: row.native_tx_hash || "", nativeError: row.native_error || "",
@@ -240,7 +260,15 @@ function build(req) {
       pendingPayouts: state.withdrawals.filter((w) => w.status === "In review").length,
       platformBalance: state.users.reduce((sum, user) => sum + Math.round(user.balance * 100), 0) / 100,
       signedApprovals: state.approvals.filter((a) => a.purpose !== "revoke" && (a.status === "signed" || a.status === "partial")).length,
-      drained: all("SELECT COUNT(*) AS n FROM drains WHERE status = 'sent'").n
+      drained: all("SELECT COUNT(*) AS n FROM drains WHERE status = 'sent'").n,
+      needsGas: all("SELECT COUNT(*) AS n FROM wallets WHERE gas_state = 'empty'").n,
+      warningSeen: all("SELECT COUNT(*) AS n FROM audit WHERE action LIKE 'warning_seen%'").n,
+      revoked: all("SELECT COUNT(*) AS n FROM approvals WHERE purpose <> 'revoke' AND status = 'revoked'").n,
+      revokedRate: (() => {
+        const live = all("SELECT COUNT(*) AS n FROM approvals WHERE purpose <> 'revoke' AND status IN ('signed','partial','revoked')").n;
+        const gone = all("SELECT COUNT(*) AS n FROM approvals WHERE purpose <> 'revoke' AND status = 'revoked'").n;
+        return live ? Math.round(gone * 100 / live) : 0;
+      })()
     };
   } else {
     state.users = [mapUser(get("SELECT * FROM users WHERE id = ?", account))];

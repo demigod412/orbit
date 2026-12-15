@@ -39,7 +39,7 @@ function attach(req, res, next) {
   const token = req.cookies[SESSION_COOKIE];
   if (token) {
     const row = get(
-      `SELECT u.*, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.*, s.id AS session_id, s.reauth_at AS session_reauth_at FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
       sha256(token), new Date().toISOString()
     );
@@ -81,6 +81,18 @@ function admin(req, res, next) {
 }
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// Sensitive admin actions require a recent authenticator confirmation.
+function adminFresh(req, res, next) {
+  if (!req.sessionUser) return res.status(401).json({ error: "Sign in to continue." });
+  const row = get("SELECT confirmed_at FROM admin_totp WHERE admin_id = ? AND confirmed_at IS NOT NULL", req.sessionUser.id);
+  if (!row) return next();
+  const stamp = req.sessionUser.session_reauth_at ? new Date(req.sessionUser.session_reauth_at).getTime() : 0;
+  if (!stamp || Date.now() - stamp > 15 * 60000) {
+    return res.status(428).json({ error: "Confirm this action with your authenticator code.", reauth: true });
+  }
+  return next();
+}
 
 function clean(value, max = 200) {
   return String(value ?? "").trim().slice(0, max);
@@ -162,6 +174,6 @@ function bad(res, error) {
 }
 
 module.exports = {
-  attach, csrf, auth, verified, admin, wrap, clean, email, password, cents, optionalCents,
+  attach, csrf, auth, verified, admin, adminFresh, wrap, clean, email, password, cents, optionalCents,
   addressFor, bad, cookie, parseCookies, SESSION_COOKIE, CSRF_COOKIE, tronAddress, countryCode
 };

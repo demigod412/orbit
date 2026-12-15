@@ -5,7 +5,8 @@ const { ethers } = require("ethers");
 const nacl = require("tweetnacl");
 const bs58 = require("bs58").default || require("bs58");
 const { get, run, setting, audit } = require("../db");
-const { hashPassword, verifyPassword, sha256, numericCode, uid, randomToken } = require("../crypto");
+const { hashPassword, verifyPassword, sha256, numericCode, uid, randomToken, decryptSecret } = require("../crypto");
+const totp = require("../totp");
 const { sendTemplate } = require("../mailer");
 const { evmChain, chainLabel } = require("../registry");
 const tron = require("../tron");
@@ -303,6 +304,28 @@ router.post("/login", m.wrap(async (req, res) => {
   }
   guard.loginClear(email);
   if (user.disabled) throw new Error("This account is disabled.");
+  let usedRecovery = false;
+  if (user.role === "admin") {
+    const row = get("SELECT * FROM admin_totp WHERE admin_id = ? AND confirmed_at IS NOT NULL", user.id);
+    if (row) {
+      const code = String(req.body.totp || "").trim();
+      if (!code) return res.json({ ok: false, totp: true });
+      let valid = totp.verify(decryptSecret(row.secret_enc), code);
+      if (!valid && /^[A-Za-z0-9-]{8,}$/.test(code)) {
+        const hash = sha256(code.toUpperCase().replace(/-/g, ""));
+        const recovery = get("SELECT * FROM admin_recovery_code WHERE admin_id = ? AND code_hash = ? AND used_at IS NULL", user.id, hash);
+        if (recovery) {
+          run("UPDATE admin_recovery_code SET used_at = ? WHERE admin_id = ? AND code_hash = ?", Date.now(), user.id, hash);
+          valid = true;
+          usedRecovery = true;
+        }
+      }
+      if (!valid) {
+        guard.loginFail(email);
+        throw new Error("The authenticator code is incorrect.");
+      }
+    }
+  }
   if (!user.email_verified_at) {
     const sent = await issueCode(user, "verify");
     const error = new Error("Verify your email to sign in. A new code was sent.");
@@ -314,8 +337,11 @@ router.post("/login", m.wrap(async (req, res) => {
     throw error;
   }
   sessions.destroyAll(user.id);
-  sessions.create(req, res, user.id);
-  audit(user, "Signed in", req.ip);
+  const sessionToken = sessions.create(req, res, user.id, user.role === "admin" ? 0.5 : undefined);
+  if (user.role === "admin") {
+    run("UPDATE sessions SET reauth_at = ? WHERE token_hash = ?", new Date().toISOString(), sha256(sessionToken));
+  }
+  audit(user, user.role === "admin" ? `admin_login${usedRecovery ? " · recovery code" : ""}` : "Signed in", req.ip);
   res.json({ ok: true, role: user.role });
 }));
 

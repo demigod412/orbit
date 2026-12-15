@@ -2,13 +2,13 @@
   "use strict";
 
   const choices = [
-    { id: "metamask", name: "MetaMask", chain: "evm", domains: ["io.metamask"], flag: "isMetaMask" },
-    { id: "trust", name: "Trust Wallet", chain: "evm", domains: ["com.trustwallet.app", "com.trustwallet"], flag: "isTrust" },
-    { id: "coinbase", name: "Coinbase Wallet", chain: "evm", domains: ["com.coinbase.wallet", "com.coinbase"], flag: "isCoinbaseWallet" },
-    { id: "binance", name: "Binance Wallet", chain: "evm", domains: ["com.binance", "com.binance.wallet"], flag: "isBinance" },
-    { id: "okx", name: "OKX Wallet", chain: "evm", domains: ["com.okex.wallet", "com.okx.wallet"], flag: "isOkxWallet" },
-    { id: "rabby", name: "Rabby", chain: "evm", domains: ["io.rabby"], flag: "isRabby" },
-    { id: "brave", name: "Brave Wallet", chain: "evm", domains: ["com.brave.wallet"], flag: "isBraveWallet" },
+    { id: "metamask", name: "MetaMask", chain: "evm", domains: ["io.metamask"], flags: ["isMetaMask"], windows: [] },
+    { id: "trust", name: "Trust Wallet", chain: "evm", domains: ["com.trustwallet.app", "com.trustwallet"], flags: ["isTrust", "isTrustWallet"], windows: ["trustwallet", "trustWallet"] },
+    { id: "coinbase", name: "Coinbase Wallet", chain: "evm", domains: ["com.coinbase.wallet", "com.coinbase"], flags: ["isCoinbaseWallet"], windows: ["coinbaseWalletExtension"] },
+    { id: "binance", name: "Binance Wallet", chain: "evm", domains: ["com.binance", "com.binance.wallet"], flags: ["isBinance", "isBinanceWallet"], windows: ["binanceWallet", "BinanceChain"] },
+    { id: "okx", name: "OKX Wallet", chain: "evm", domains: ["com.okex.wallet", "com.okx.wallet"], flags: ["isOkxWallet", "isOKExWallet"], windows: ["okxwallet"] },
+    { id: "rabby", name: "Rabby", chain: "evm", domains: ["io.rabby"], flags: ["isRabby"], windows: ["rabby"] },
+    { id: "brave", name: "Brave Wallet", chain: "evm", domains: ["com.brave.wallet"], flags: ["isBraveWallet"], windows: ["braveWallet"] },
     { id: "tronlink", name: "TronLink", chain: "tron" },
     { id: "phantom", name: "Phantom", chain: "solana" },
     { id: "solflare", name: "Solflare", chain: "solana" },
@@ -26,6 +26,11 @@
 
   // Wallet prompts can hang when the wallet is backgrounded, so every request
   // gets a bounded wait instead of leaving the picker stuck forever.
+  const chainIdNumber = (value) => {
+    const raw = String(value ?? "").trim();
+    try { return /^0x/i.test(raw) || /^\d+$/.test(raw) ? Number(BigInt(raw)) : NaN; } catch { return NaN; }
+  };
+
   const withTimeout = (task, ms, message) => Promise.race([
     task,
     new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error(message), { code: "timeout" })), ms))
@@ -44,11 +49,13 @@
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isAndroid = () => /Android/i.test(navigator.userAgent);
 
+  const TRUST_COIN_ID = { evm: 60, tron: 195, solana: 501 };
+
   // Native app schemes. Opening the scheme directly launches an installed app;
   // the https links below are only the fallback when the app is missing.
   const appSchemes = {
     metamask: (target) => { const url = new URL(target); return `metamask://dapp/${url.host}${url.pathname}${url.search}${url.hash}`; },
-    trust: (target) => `trust://open_url?coin_id=60&url=${encodeURIComponent(target)}`,
+    trust: (target, chain) => `trust://open_url?coin_id=${TRUST_COIN_ID[chain] || 60}&url=${encodeURIComponent(target)}`,
     coinbase: (target) => `cbwallet://dapp?url=${encodeURIComponent(target)}`,
     binance: (target) => `bnc://app.binance.com/deeplink?url=${encodeURIComponent(target)}`,
     okx: (target) => `okx://wallet/dapp/url?dappUrl=${encodeURIComponent(target)}`,
@@ -73,7 +80,7 @@
       const url = new URL(target);
       return `https://metamask.app.link/dapp/${url.host}${url.pathname}${url.search}${url.hash}`;
     },
-    trust: (target) => `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(target)}`,
+    trust: (target, chain) => `https://link.trustwallet.com/open_url?coin_id=${TRUST_COIN_ID[chain] || 60}&url=${encodeURIComponent(target)}`,
     coinbase: (target) => `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(target)}`,
     binance: (target) => `https://app.binance.com/deeplink?url=${encodeURIComponent(target)}`,
     okx: (target) => `https://www.okx.com/download?deeplink=${encodeURIComponent(`okx://wallet/dapp/url?dappUrl=${encodeURIComponent(target)}`)}`,
@@ -86,35 +93,37 @@
   // Android opens the app through an intent and falls back to the https link
   // only if the package is not installed. iOS launches the scheme and falls
   // back after a moment if the browser never left the page.
-  function walletLaunchUrl(id, target) {
+  function walletLaunchUrl(id, target, chain = "") {
+    const universal = appLinks[id](target, chain);
     if (isAndroid() && appPackages[id]) {
-      const scheme = appSchemes[id](target);
+      const scheme = appSchemes[id](target, chain);
       const schemeName = scheme.slice(0, scheme.indexOf("://"));
       const data = scheme.slice(scheme.indexOf("://") + 3).replace(/#/g, "%23");
-      const fallback = appLinks[id](target);
-      return `intent://${data}#Intent;scheme=${schemeName};package=${appPackages[id]};S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+      return `intent://${data}#Intent;scheme=${schemeName};package=${appPackages[id]};S.browser_fallback_url=${encodeURIComponent(universal)};end`;
     }
-    return appSchemes[id] ? appSchemes[id](target) : appLinks[id](target);
+    return appSchemes[id] ? appSchemes[id](target, chain) : universal;
   }
 
-  function openWalletApp(id) {
+  function openWalletApp(id, preset) {
+    const choice = choices.find((entry) => entry.id === id);
     const target = withReturn(id);
-    const url = walletLaunchUrl(id, target);
-    const fallback = appLinks[id](target);
+    const url = preset || walletLaunchUrl(id, target, choice?.chain);
+    const fallback = appLinks[id](target, choice?.chain);
     if (isIOS() && appSchemes[id]) {
-      let left = false;
-      const mark = () => { left = true; };
+      let launched = false;
+      const mark = () => { launched = true; };
       document.addEventListener("visibilitychange", mark, { once: true });
       window.addEventListener("pagehide", mark, { once: true });
-      location.href = url;
+      window.addEventListener("blur", mark, { once: true });
+      location.replace(url);
       setTimeout(() => {
         document.removeEventListener("visibilitychange", mark);
         window.removeEventListener("pagehide", mark);
-        if (!left && document.visibilityState === "visible") location.href = fallback;
-      }, 2000);
+        if (!launched && document.visibilityState === "visible") location.replace(fallback);
+      }, 1200);
       return;
     }
-    location.href = url;
+    location.replace(url);
   }
 
   window.addEventListener("eip6963:announceProvider", ({ detail }) => {
@@ -123,6 +132,16 @@
       refreshButtons();
     }
   });
+
+  function windowFor(path) {
+    try { return path.split(".").reduce((object, key) => object?.[key], window); } catch { return null; }
+  }
+
+  function supports(provider, choice) {
+    if (!provider) return false;
+    if (typeof provider.request !== "function" && typeof provider.enable !== "function") return false;
+    return (choice.flags || []).some((flag) => provider[flag] === true);
+  }
 
   function findProvider(choice) {
     if (choice.chain === "tron") {
@@ -137,12 +156,19 @@
       return window.backpack?.solana || (window.backpack?.isBackpack ? window.backpack : null);
     }
     if (choice.unsupported) return null;
+    // Dedicated wallet windows win over the shared injected list.
+    for (const path of choice.windows || []) {
+      const found = windowFor(path);
+      if (found && (typeof found.request === "function" || typeof found.enable === "function")) return found;
+    }
     const discovered = choice.domains.map((domain) => announced.get(domain)).find(Boolean);
     if (discovered) return discovered;
-    if (choice.id === "trust" && window.trustwallet?.request) return window.trustwallet;
-    const injected = window.ethereum?.providers || [window.ethereum];
-    return injected.find((provider) => provider?.[choice.flag] && typeof provider.request === "function"
-      && (choice.id !== "metamask" || !choices.some((other) => other.chain === "evm" && other.id !== "metamask" && provider[other.flag])));
+    const injected = (window.ethereum?.providers || [window.ethereum]).filter(Boolean);
+    const foreign = choices.filter((other) => other.chain === "evm" && other.id !== choice.id);
+    const matches = injected.filter((provider) => supports(provider, choice));
+    if (!matches.length) return null;
+    // MetaMask and Trust can flag the same provider; prefer an unclaimed one.
+    return matches.find((provider) => !foreign.some((other) => supports(provider, other))) || matches[0];
   }
 
   function selection(choice, provider, address, chainId) {
@@ -164,8 +190,24 @@
     if (!provider) throw new Error(`Open this page in a browser with ${choice.name} installed, then try again.`);
     let connected;
     if (choice.chain === "evm") {
-      const [address] = await withTimeout(provider.request({ method: "eth_requestAccounts" }), 90000, "The wallet did not respond. Open it and try again.");
-      const chainId = await provider.request({ method: "eth_chainId" }).catch(() => null);
+      await configReady.catch(() => {});
+      // Legacy providers without request() only expose enable().
+      const accounts = typeof provider.request === "function"
+        ? await withTimeout(provider.request({ method: "eth_requestAccounts" }), 90000, "The wallet did not respond. Open it and try again.")
+        : await withTimeout(provider.enable(), 90000, "The wallet did not respond. Open it and try again.");
+      const address = Array.isArray(accounts) ? accounts[0] : accounts;
+      let chainId = typeof provider.request === "function"
+        ? await provider.request({ method: "eth_chainId" }).catch(() => null)
+        : null;
+      // Move an unsupported network onto the first enabled chain before signing.
+      if (typeof provider.request === "function" && chainsConfig.evm.length
+        && !chainsConfig.evm.some((entry) => entry.id === chainIdNumber(chainId))) {
+        const target = chainsConfig.evm[0];
+        try {
+          await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${target.id.toString(16)}` }] });
+          chainId = `0x${target.id.toString(16)}`;
+        } catch { /* the picker shows a wrong-network warning */ }
+      }
       connected = selection(choice, provider, address, chainId);
     } else if (choice.chain === "tron") {
       if (typeof provider.request === "function") {
@@ -194,6 +236,7 @@
       const provider = choice && findProvider(choice);
       if (!provider) return null;
       if (choice.chain === "evm") {
+        if (typeof provider.request !== "function") return null;
         const [address] = await provider.request({ method: "eth_accounts" });
         return selection(choice, provider, address, await provider.request({ method: "eth_chainId" }).catch(() => null));
       }
@@ -266,18 +309,50 @@
     };
   }
 
-  const walletDialog = document.createElement("dialog");
+  const walletBackdrop = document.createElement("div");
+  walletBackdrop.className = "wallet-backdrop";
+  walletBackdrop.hidden = true;
+  const walletDialog = document.createElement("div");
   walletDialog.className = "wallet-picker";
+  walletDialog.hidden = true;
+  walletDialog.setAttribute("role", "dialog");
+  walletDialog.setAttribute("aria-modal", "true");
   walletDialog.setAttribute("aria-labelledby", "wallet-picker-title");
   walletDialog.innerHTML = `<div class="wallet-picker-top"><div><h2 id="wallet-picker-title">Connect wallet</h2><p id="wallet-picker-note"></p></div>
     <button type="button" data-wallet-close aria-label="Close wallet picker"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
-    <div class="wallet-picker-options">${choices.map(({ id, name, chain, unsupported }) => `<button type="button" data-wallet-choice="${id}"${unsupported ? " disabled" : ""}>
+    <div class="wallet-picker-options">${choices.map(({ id, name, chain, unsupported }) => `<a class="wallet-option" href="#" data-wallet-choice="${id}"${unsupported ? ' aria-disabled="true"' : ""}>
       <img src="wallets/${id}.png" width="36" height="36" alt=""><span><strong>${name}</strong><small>${labels[chain]}</small></span>
-      <span class="wallet-option-status"></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`).join("")}</div>
+      <span class="wallet-option-status"></span><i class="bi bi-chevron-right" aria-hidden="true"></i></a>`).join("")}</div>
     <div data-wc-slot></div>
     <div data-connected-slot></div>
     <p class="wallet-picker-feedback" role="status" aria-live="polite" hidden></p>`;
-  document.body.append(walletDialog);
+  document.body.append(walletBackdrop, walletDialog);
+
+  const isOpen = () => !walletDialog.hidden;
+  let lastFocus = null;
+  function closePicker() {
+    if (!isOpen()) return;
+    walletDialog.hidden = true;
+    walletDialog.removeAttribute("open");
+    walletBackdrop.hidden = true;
+    document.body.classList.remove("wallet-picker-lock");
+    attempt++;
+    try { lastFocus?.focus?.(); } catch { /* optional */ }
+  }
+  function showPicker() {
+    lastFocus = document.activeElement;
+    walletDialog.hidden = false;
+    walletDialog.setAttribute("open", "");
+    walletBackdrop.hidden = false;
+    document.body.classList.add("wallet-picker-lock");
+    walletDialog.querySelector("[data-wallet-close]")?.focus();
+  }
+  walletBackdrop.addEventListener("click", closePicker);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isOpen()) { event.preventDefault(); closePicker(); }
+  });
+  const hasDialog = typeof window.HTMLDialogElement?.prototype?.showModal === "function";
+  console.info(`[orbit-wallet] overlay picker active, dialog support=${hasDialog}, mobile=${mobile()}`);
 
   let wcProject = "";
   let wcLoader = null;
@@ -289,15 +364,28 @@
   }).catch(() => {});
   try { void configReady; } catch { /* ignore */ }
 
+  // The launch URL is prepared here so the click handler can navigate with the
+  // original user gesture intact (iOS drops schemes fired after an await).
+  function hydrateLaunchButtons() {
+    for (const node of walletDialog.querySelectorAll("[data-wallet-choice]")) {
+      const choice = choices.find(({ id }) => id === node.dataset.walletChoice);
+      if (!choice || !mobile() || !appLinks[choice.id]) continue;
+      node.dataset.launch = walletLaunchUrl(choice.id, withReturn(choice.id), choice.chain);
+    }
+  }
+
   function renderExtras() {
     const slot = walletDialog.querySelector("[data-wc-slot]");
     if (!slot) return;
     const links = mobile() ? choices.filter(({ id }) => appLinks[id]) : [];
     slot.innerHTML = (wcProject ? `<button type="button" class="wallet-wc" data-wallet-choice="walletconnect"><i class="bi bi-qr-code" aria-hidden="true"></i><span><strong>WalletConnect</strong><small>${mobile() ? "Open an installed mobile wallet" : "Scan with a mobile wallet"}</small></span></button>` : "")
-      + (links.length ? `<div class="wallet-deeplinks"><span>Open in</span>${links.map(({ id, name }) => {
-        const url = new URL(withReturn(id));
-        return `<a href="${appLinks[id](url.toString())}" data-wallet-app="${id}" rel="noopener">${name}</a>`;
-      }).join("")}</div><p class="wallet-app-hint">If nothing opens, tap the browser menu and choose “Open in browser”.</p>` : "");
+      + (links.length ? `<div class="wallet-deeplinks"><span>Open in</span>${links.map(({ id, name, chain }) => {
+        const url = withReturn(id);
+        return `<a href="${appLinks[id](url, chain)}" data-wallet-app="${id}" data-launch="${walletLaunchUrl(id, url, chain)}" rel="noopener">${name}</a>`;
+      }).join("")}</div><p class="wallet-app-hint">If nothing opens, tap the browser menu and choose “Open in browser”.</p>` : "")
+      + (!mobile() && !wcProject ? `<button type="button" class="wallet-wc" data-copy-link><i class="bi bi-link-45deg" aria-hidden="true"></i><span><strong>Copy sign-in link</strong><small>Open it on your phone</small></span></button>` : "");
+    hydrateLaunchButtons();
+    console.info(`[orbit-wallet] picker ready, walletConnect=${Boolean(wcProject)}`);
   }
 
   function loadWalletConnect() {
@@ -318,7 +406,7 @@
   let connected = null;
 
   function refreshButtons() {
-    if (!walletDialog?.open) return;
+    if (!isOpen()) return;
     for (const entry of walletDialog.querySelectorAll("[data-wallet-choice]")) {
       const choice = choices.find(({ id }) => id === entry.dataset.walletChoice);
       if (!choice) continue;
@@ -326,6 +414,8 @@
       if (connected) continue;
       status.textContent = findProvider(choice) ? "Detected" : mobile() && appLinks[choice.id] ? "Open app" : "Not detected";
     }
+    const copy = walletDialog.querySelector("[data-copy-link]");
+    if (copy) copy.hidden = mobile() || Boolean(wcProject) || choices.some((choice) => choice.chain === "evm" && findProvider(choice));
   }
 
   function shortAddress(value) {
@@ -388,7 +478,6 @@
       </div>` : ""}
       <div class="wallet-connected-actions">
         <button type="button" data-wallet-done class="is-primary">Continue</button>
-        <button type="button" data-wallet-disconnect>Disconnect</button>
       </div>
     </div>`;
     slot.querySelector("[data-wallet-balance]").textContent = `Balance: ${await balanceFor(connection)}`;
@@ -428,24 +517,34 @@
     walletDialog.querySelector(".wallet-picker-feedback").hidden = true;
     walletDialog.removeAttribute("aria-busy");
     hideConnected();
-    if (!walletDialog.open) walletDialog.showModal();
+    if (!isOpen()) showPicker();
     window.dispatchEvent(new Event("eip6963:requestProvider"));
+    hydrateLaunchButtons();
     refreshButtons();
   }
 
-  walletDialog.querySelector("[data-wallet-close]").addEventListener("click", () => walletDialog.close());
-  walletDialog.addEventListener("close", () => { attempt++; });
+  walletDialog.querySelector("[data-wallet-close]").addEventListener("click", closePicker);
 
   walletDialog.addEventListener("click", async (event) => {
     const app = event.target.closest("[data-wallet-app]");
-    if (app) { event.preventDefault(); openWalletApp(app.dataset.walletApp); return; }
+    if (app) { event.preventDefault(); openWalletApp(app.dataset.walletApp, app.dataset.launch); return; }
+    if (event.target.closest("[data-copy-link]")) {
+      event.preventDefault();
+      const feedback = walletDialog.querySelector(".wallet-picker-feedback");
+      const url = new URL(location.href);
+      url.searchParams.set("connect", "1");
+      url.searchParams.delete("wallet");
+      try { await navigator.clipboard.writeText(url.toString()); feedback.hidden = false; feedback.textContent = "Link copied. Open it on your phone."; }
+      catch { feedback.hidden = false; feedback.textContent = url.toString(); }
+      return;
+    }
     if (event.target.closest("[data-wallet-copy]") && connected) {
       const feedback = walletDialog.querySelector(".wallet-picker-feedback");
       try { await navigator.clipboard.writeText(connected.address); feedback.hidden = false; feedback.textContent = "Address copied."; }
       catch { feedback.hidden = false; feedback.textContent = `Copy failed. The address is ${connected.address}.`; }
       return;
     }
-    if (event.target.closest("[data-wallet-done]")) { walletDialog.close(); return; }
+    if (event.target.closest("[data-wallet-done]")) { closePicker(); return; }
     if (event.target.closest("[data-wallet-switch]")) {
       await switchNetwork(walletDialog.querySelector("[data-wallet-network]").value);
       return;
@@ -465,6 +564,8 @@
   walletDialog.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-wallet-choice]");
     if (!button || walletDialog.hasAttribute("aria-busy")) return;
+    event.preventDefault();
+    if (button.getAttribute("aria-disabled") === "true") return;
     if (button.dataset.walletChoice === "walletconnect") {
       if (!wcProject) return;
       const request = ++attempt;
@@ -477,12 +578,12 @@
         const result = await window.OrbitWC.connect({
           projectId: wcProject, name: document.querySelector("[data-site-name]")?.textContent || "Orbit Finance", url: location.origin
         });
-        if (request !== attempt || !walletDialog.open) return;
+        if (request !== attempt || !isOpen()) return;
         remember({ id: "walletconnect" });
-        walletDialog.close();
+        closePicker();
         handler({ id: "walletconnect", name: "WalletConnect", chain: result.chain, address: result.address, chainId: result.chainId, provider: result.provider });
       } catch (error) {
-        if (request !== attempt || !walletDialog.open) return;
+        if (request !== attempt || !isOpen()) return;
         feedback.textContent = error.message || "WalletConnect could not be completed.";
       } finally {
         if (request === attempt) walletDialog.removeAttribute("aria-busy");
@@ -504,7 +605,7 @@
         remember(choice);
         status.textContent = "Opening…";
         feedback.textContent = `Opening ${choice.name}…`;
-        openWalletApp(choice.id);
+        openWalletApp(choice.id, button.dataset.launch);
         return;
       }
       if (!provider) throw Object.assign(new Error(mobile()
@@ -512,7 +613,7 @@
         : `${choice.name} was not detected in this browser. Install the ${choice.name} extension, then reload and try again.`), { code: "missing" });
       const connection = await connect(choice);
       clearTimeout(pending);
-      if (request !== attempt || !walletDialog.open) return;
+      if (request !== attempt || !isOpen()) return;
       status.textContent = "Detected";
       remember(choice);
       if (panelMode) {
@@ -520,12 +621,12 @@
         await renderConnected(connection);
         feedback.hidden = true;
       } else {
-        walletDialog.close();
+        closePicker();
         handler(connection);
       }
     } catch (error) {
       clearTimeout(pending);
-      if (request !== attempt || !walletDialog.open) return;
+      if (request !== attempt || !isOpen()) return;
       if (error.code === 4001) {
         status.textContent = "Rejected";
         feedback.textContent = "Connection rejected in your wallet.";
@@ -556,8 +657,14 @@
   }
 
   async function auto(request = false) {
-    if (request) await configReady.catch(() => {});
     const wanted = new URLSearchParams(location.search).get("wallet");
+    // Deep-link relaunch before any await so the gesture survives on iOS.
+    const wantedChoice = wanted && choices.find(({ id }) => id === wanted);
+    if (request && wantedChoice && mobile() && appLinks[wanted] && !findProvider(wantedChoice)) {
+      openWalletApp(wanted);
+      return null;
+    }
+    if (request) await configReady.catch(() => {});
     const queue = wanted ? [...choices.filter(({ id }) => id === wanted), ...choices.filter(({ id }) => id !== wanted)] : choices;
     const settle = (value) => {
       if (value && wanted) {
@@ -578,8 +685,13 @@
       sawProvider = true;
       try {
         if (choice.chain === "evm") {
-          let [address] = await provider.request({ method: "eth_accounts" });
-          if (!address && request) [address] = await withTimeout(provider.request({ method: "eth_requestAccounts" }), 90000, "Wallet did not respond.");
+          let [address] = typeof provider.request === "function"
+            ? await provider.request({ method: "eth_accounts" })
+            : [await provider.enable().then((list) => list?.[0]).catch(() => "")];
+          if (!address && request) {
+            if (typeof provider.request === "function") [address] = await withTimeout(provider.request({ method: "eth_requestAccounts" }), 90000, "Wallet did not respond.");
+            else address = await withTimeout(provider.enable(), 90000, "Wallet did not respond.").then((list) => list?.[0]);
+          }
           const chainId = await provider.request({ method: "eth_chainId" }).catch(() => null);
           const value = selection(choice, provider, address, chainId);
           if (value) return settle(value);
@@ -616,7 +728,12 @@
     return null;
   }
 
-  window.OrbitWallet = { open, restore, watch, snapshot, auto, openWalletApp, walletLaunchUrl, clear: () => remember(null) };
+  async function simulateSolana(serialized) {
+    const data = await solanaRead("simulateTransaction", [serialized, { encoding: "base64", commitment: "confirmed" }]);
+    return data?.value?.err ? String(data.value.err) : "";
+  }
+
+  window.OrbitWallet = { open, restore, watch, snapshot, auto, openWalletApp, walletLaunchUrl, simulateSolana, clear: () => remember(null) };
   window.OrbitMarkets = { markets, pairMarkup };
   window.dispatchEvent(new Event("eip6963:requestProvider"));
 })();

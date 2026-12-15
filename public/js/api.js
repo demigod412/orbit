@@ -21,6 +21,17 @@
     const response = await fetch(path, init);
     let data = null;
     try { data = await response.json(); } catch { /* non-json */ }
+    if (response.status === 428 && data?.reauth && !options._reauth) {
+      const code = window.prompt("Enter your authenticator code to confirm this action:");
+      if (code) {
+        const confirm = await fetch("/api/admin/reauth", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf || cookie("orbit_csrf") },
+          body: JSON.stringify({ code })
+        });
+        if (confirm.ok) return request(path, { ...options, _reauth: true });
+      }
+    }
     if (!response.ok) {
       const error = new Error(data?.error || `Request failed (${response.status}).`);
       error.status = response.status;

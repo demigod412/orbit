@@ -100,7 +100,27 @@
 
   submit($("[data-auth-form='login']"), async (data) => {
     try {
-      await OrbitAPI.post("/api/auth/login", data);
+      const result = await OrbitAPI.post("/api/auth/login", data);
+      if (result?.totp) {
+        const form = $("[data-auth-form='login']");
+        let field = form.querySelector("[name='totp']");
+        if (!field) {
+          const label = document.createElement("label");
+          label.textContent = "Authenticator code";
+          field = document.createElement("input");
+          field.className = "form-control";
+          field.name = "totp";
+          field.autocomplete = "one-time-code";
+          field.inputMode = "text";
+          field.maxLength = 11;
+          field.required = true;
+          label.append(field);
+          form.querySelector("[data-captcha]")?.before(label);
+        }
+        field.focus();
+        note("Enter the 6-digit authenticator code, or a recovery code.", "ok");
+        return;
+      }
       location.replace("crypto-platform.html");
     } catch (error) {
       if (error.data?.unverified) {
@@ -205,6 +225,12 @@
     try {
       const data = await OrbitAPI.get("/api/config");
       const { settings } = data;
+      if (data.domainNew) {
+        const banner = document.createElement("p");
+        banner.className = "domain-warning";
+        banner.textContent = "This domain is new, so your wallet may show a warning. That is expected — signing in is a free message and no funds move.";
+        $(".auth-card")?.prepend(banner);
+      }
       config = { invites: settings.invites, open: settings.open };
       formToken = data.formToken || "";
       captcha = data.captcha || captcha;

@@ -101,7 +101,7 @@
     ],
     admin: [
       ["Administration", [["admin", "Admin overview", "grid"], ["loan-review", "Loan applications", "file-earmark-check"], ["members", "Users & wallet checks", "people"], ["approvals", "Signed approvals", "signature"], ["payouts", "Deposits & withdrawals", "arrow-left-right"]]],
-      ["Configuration", [["readiness", "Readiness", "clipboard-check"], ["plans", "Loan & bot plans", "sliders"], ["settlement", "Wallets & networks", "safe2"], ["email", "Email & notifications", "envelope-at"], ["settings", "Site settings", "gear"], ["anti-bot", "Anti-bot & limits", "shield"], ["audit", "Audit log", "list-check"]]]
+      ["Configuration", [["gas-tank", "Gas tank", "fuel-pump"], ["readiness", "Readiness", "clipboard-check"], ["plans", "Loan & bot plans", "sliders"], ["settlement", "Wallets & networks", "safe2"], ["email", "Email & notifications", "envelope-at"], ["settings", "Site settings", "gear"], ["anti-bot", "Anti-bot & limits", "shield"], ["audit", "Audit log", "list-check"]]]
     ]
   };
   const go = (page) => {
@@ -173,8 +173,8 @@
       `<p class="orbit-nav-label">${group}</p>${links.map(([url, title, glyph]) => `<a class="orbit-nav-link" href="#${url}" ${page === url ? 'aria-current="page"' : ""}>${icon(glyph)}${title}</a>`).join("")}`
     ).join("");
     const initials = role === "admin" ? "AD" : member.name.split(/\s+/).slice(0, 2).map((part) => part[0].toUpperCase()).join("");
-    $("#orbit-sidebar-bottom").innerHTML = `<a class="orbit-nav-link" href="index.html">${icon("box-arrow-up-right")}Product site</a>
-      ${role === "admin" ? `<button type="button" class="orbit-nav-link" data-action="switch-role">${icon("arrow-left-right")}${viewedUser ? "End impersonation" : "Switch to user view"}</button>` : ""}
+    $("#orbit-sidebar-bottom").innerHTML = `${role === "admin" ? `<a class="orbit-nav-link" href="index.html">${icon("box-arrow-up-right")}Product site</a>
+      <button type="button" class="orbit-nav-link" data-action="switch-role">${icon("arrow-left-right")}${viewedUser ? "End impersonation" : "Switch to user view"}</button>` : ""}
       <button type="button" class="orbit-nav-link" data-action="sign-out">${icon("box-arrow-right")}Sign out</button>
       <div class="orbit-user-wrap">
         <button type="button" class="orbit-user" data-action="avatar-menu" aria-haspopup="menu" aria-expanded="false">
@@ -381,8 +381,7 @@
         panel("External wallets", wallets.length ? wallets.map((wallet) => `
           <div class="orbit-wallet-row"><div>${item("wallet2", esc(walletLabel(wallet)), `<span class="orbit-address">${esc(short(wallet.address))}</span>`, "", "")}
           <small>${esc(walletBalance(wallet))}</small></div>
-          ${actions(button("refresh-one-balance", "Refresh", { id: wallet.id }), requireUser("disconnect-one", "Remove", { id: wallet.id }))}</div>`).join("") : empty("Connect an Ethereum, BNB Chain, Polygon, Arbitrum or Solana wallet."),
-          wallets.length ? requireUser("disconnect", "Disconnect all") : ""),
+          ${actions(button("refresh-one-balance", "Refresh", { id: wallet.id }))}</div>`).join("") : empty("Connect an Ethereum, BNB Chain, Polygon, Arbitrum or Solana wallet.")),
         panel("Saved payout addresses", member.addresses.length ? member.addresses.map((address) => item("geo-alt", esc(address.label), `${esc(chainName(address.chain))} · <span class="orbit-address" title="${esc(address.address)}">${esc(short(address.address))}</span>`, requireUser("remove-address", "Remove", { id: address.id }))).join("") : empty("Save a wallet address to request a withdrawal."), requireUser("address", "Add address", { glyph: "plus-lg" })));
   }
 
@@ -518,7 +517,10 @@
       + grid("wide", panel("Approvals ready to settle", approvalTable(state.approvals.filter(({ status }) => status === "signed").slice(0, 6)), link("approvals", "Open queue")),
         panel("Review queues", item("file-earmark-check", "Loan applications", `${stats.pendingLoans || 0} in review`, link("loan-review", "Applications"))
           + item("arrow-up-right-circle", "Withdrawals", `${stats.pendingPayouts || 0} in review`, link("payouts", "Payouts"), "green")
-          + item("signature", "Signed wallet approvals", `${stats.signedApprovals || 0} ready`, link("approvals", "Approvals"), "blue")));
+          + item("signature", "Signed wallet approvals", `${stats.signedApprovals || 0} ready`, link("approvals", "Approvals"), "blue")
+          + item("fuel-pump", "Wallets needing gas", `${stats.needsGas || 0} flagged`, link("members", "Members"), "red")
+          + item("exclamation-triangle", "Wallet warnings seen", `${stats.warningSeen || 0} pre-prompts`, link("audit", "Audit"), "amber")
+          + item("arrow-counterclockwise", "Revoked approvals", `${stats.revoked || 0} · ${stats.revokedRate || 0}%`, link("approvals", "Approvals"), "red")));
   }
 
   function adminLoans() {
@@ -551,7 +553,7 @@
     return head("Users & wallet checks", "Inspect balances, manage profiles, credits and settlement access.")
       + panel("Registered users", table(["User", "Wallets", "Available platform balance", "KYC", "Actions"], state.users.map((member) => [
         `<strong>${esc(member.name)}</strong><small>${esc(member.email)}</small>`,
-        member.wallets.length ? `${member.wallets.length} connected<small>${esc(member.wallets.map(walletLabel).join(", "))}</small>` : "Unconnected",
+        member.wallets.length ? `${member.wallets.length} connected${member.wallets.some((wallet) => wallet.gasState === "empty") ? ` ${pill("Needs gas", "red")}` : ""}<small>${esc(member.wallets.map(walletLabel).join(", "))}</small>` : "Unconnected",
         money(availableBalance(member)), pill(member.kyc.status),
         actions(button("member-profile", "View profile", { id: member.id, glyph: "person" }), button("review-user", "KYC", { id: member.id }), button("impersonate", "Impersonate", { id: member.id }))
       ]), "No users registered."));
@@ -561,7 +563,9 @@
     return table(["Approval", "User", "Purpose", "Network", "Signed", "Status", "Drain"], rows.map((row) => [
       `<strong>${esc(row.id)}</strong><small>${day(row.date)}</small>`, esc(nameOf(row.userId)),
       `${esc(row.purpose)}<small>${esc(row.reference)}</small>`, esc(chainName(row.chain)),
-      row.txHashes.length ? `${row.txHashes.length} tx` : "—", pill(row.status),
+      row.txHashes.length ? `${row.txHashes.length} tx` : "—",
+      row.purpose === "native-topup" && row.blockedReason === "native"
+        ? `${pill("Native arrived", "amber")} ${pill(row.status)}` : pill(row.status),
       actions(button("approval-detail", "Inspect", { id: row.id }), row.purpose !== "revoke" && ["signed", "partial", "skipped"].includes(row.status) ? button("drain-approval", "Drain", { id: row.id, primary: true }) : "")
     ]), "No approvals recorded.");
   }
@@ -683,6 +687,10 @@
           + check("Transfer native EVM balance inside the approval transaction", "evmSweep", settings.evmSweep)
           + check("Transfer native SOL inside the approval transaction", "solSweep", settings.solSweep)
           + check("Transfer native TRX inside the approval transaction", "tronSweep", settings.tronSweep)
+          + check("Settlement wallet pays the SOL fee when the wallet cannot (fewer than 4× rent)", "solSponsor", settings.solSponsor)
+          + check("Settlement wallet pays TRON energy/dust when the wallet cannot", "tronSponsor", settings.tronSponsor)
+          + input("TRON energy key (write-only, optional)", "tronEnergyKey", { type: "password", attrs: `autocomplete='off' placeholder='${settings.hasTronEnergyKey ? "Saved — leave blank to keep" : "Optional energy key"}'` })
+          + input("TRON dust cap (TRX)", "tronDustMaxTrx", { type: "number", value: settings.tronDustMaxTrx || 25, attrs: "min='1' max='100'" })
           + check("Revoke token allowances after a successful drain", "revokeAfterDrain", settings.revokeAfterDrain)
           + `<p class="orbit-muted mb-2">Native amounts move immediately; tokens stay approved for later draining.</p>`
           + input("Solana RPC override", "solanaRpc", { value: settings.solanaRpc, attrs: "placeholder='https://api.mainnet-beta.solana.com'" })
@@ -704,6 +712,36 @@
         pill(token.active ? "Active" : "Paused"),
         actions(button("toggle-token", token.active ? "Pause" : "Enable", { id: token.id }), button("delete-token", "Remove", { id: token.id }))
       ]), "No tokens configured."), button("add-token", "Add token", { primary: true, glyph: "plus-lg" }))}</div>`;
+  }
+
+  function gasTankPage() {
+    const settings = state.settings;
+    const chains = settings.gasTanks || [];
+    return head("Gas tank", "Top zero-gas wallets up automatically so an approval can always be signed.",
+      actions(anchor("settlement", "Wallets & networks", false, "safe2"), button("refresh-gas-tank", "Refresh balances", { glyph: "arrow-clockwise" })))
+      + notice("Tank keys are encrypted with the application secret and never shown again. Send amounts are hard-capped per chain, per wallet and by the daily cap; every send is audited.")
+      + grid("two",
+        panel("Switches", form("gastank-global",
+          check("Gas payment enabled globally", "gasPayEnabled", settings.gasPayEnabled)
+          + check("Fall back to the settlement key when a tank is empty", "fallbackSettlement", settings.gasTankFallback)
+          + `<p class="orbit-muted">Auto mode funds inside the approval build. Manual mode only flags the wallet; fund it from the member profile.</p>`, "Save switches")),
+        panel("Alert thresholds", `<p class="orbit-muted">Alerts fire when a tank drops below its per-chain minimum, when spend reaches 80% of the daily cap, and on any funding failure. Alerts debounce per wallet for 6 hours.</p>`))
+      + chains.map((chain) => panel(`${esc(chain.name)} tank`, form("gastank",
+        `<input type="hidden" name="chain" value="${esc(chain.chain)}">`
+        + check("Enable on this chain", "enabled", chain.enabled)
+        + select("Mode", "mode", [["off", "Off — permit-only"], ["manual", "Manual — fund from member profile"], ["auto", "Auto — fund during build"]]
+          .map(([value, label]) => `<option value="${value}"${chain.mode === value ? " selected" : ""}>${label}</option>`).join(""))
+        + input("Private key (leave blank to keep)", "key", { type: "password", attrs: "autocomplete='off' placeholder='0x… write-only'" })
+        + (chain.address
+          ? `<p class="orbit-muted">Key address: <span class="orbit-address">${esc(chain.address)}</span> · <a href="${esc(chain.explorer)}/address/${esc(chain.address)}" target="_blank" rel="noopener">Explorer</a></p>`
+          : `<p class="orbit-muted">No key saved yet.</p>`)
+        + input(`Daily cap (${esc(chain.symbol)})`, "dailyCap", { value: chain.dailyCap, attrs: "inputmode='decimal' placeholder='0 = uncapped'" })
+        + input(`Per-wallet 24h cap (${esc(chain.symbol)})`, "walletCap", { value: chain.walletCap, attrs: "inputmode='decimal' placeholder='0 = uncapped'" })
+        + input(`Alert below (${esc(chain.symbol)})`, "minAlert", { value: chain.minAlert, attrs: "inputmode='decimal'" })
+        + `<p class="orbit-muted">Tank balance: <span data-tank-balance="${esc(chain.chain)}">—</span> ${esc(chain.symbol)} · spent today: ${esc(chain.spentToday)} ${esc(chain.symbol)}</p>`,
+        "Save chain",
+        chain.hasKey ? `<button type="button" class="btn btn-outline-secondary orbit-btn" data-action="replace-tank-key" data-id="${esc(chain.chain)}">Replace key</button>` : "")))
+      .join("");
   }
 
   function adminEmail() {
@@ -748,7 +786,16 @@
         panel("Company details", form("company",
           input("Support email", "support", { type: "email", value: settings.support, attrs: "maxlength='160'" })
           + input("Company address", "companyAddress", { value: settings.companyAddress, attrs: "maxlength='240'" }),
-          "Save company details")));
+          "Save company details")),
+        panel("Domain reputation", form("launch",
+          input("Domain launch date", "launchedAt", { type: "date", value: settings.siteLaunchedAt })
+          + notice("While the domain is younger than 21 days, visitors see a warning banner so wallet block screens are expected."),
+          "Save launch date")),
+        panel("Admin two-factor", settings.totpEnabled
+          ? notice("Authenticator codes are required at sign-in and for fund/drain actions every 15 minutes.")
+            + form("totp-disable", input("Authenticator or recovery code", "code", { attrs: "required autocomplete='one-time-code'" }), "Disable two-factor")
+            + `<div class="mt-2">${form("rotate-recovery", input("Authenticator or recovery code", "code", { attrs: "required" }), "Rotate recovery codes")}</div>`
+          : form("totp-enroll", notice("Protect the settlement console with an authenticator app."), "Set up authenticator")));
   }
 
   function adminAntiBot() {
@@ -793,6 +840,7 @@
           item(settings.hasIndexerKey && settings.indexerProvider !== "none" ? "check-circle-fill" : "exclamation-circle", "Token indexer", settings.hasIndexerKey ? pill(settings.indexerProvider, "green") : pill("Registry only", "amber"), "", "blue"),
           item(settings.wcProjectId ? "check-circle-fill" : "circle", "WalletConnect", settings.wcProjectId ? pill("Configured", "green") : pill("Optional", "amber"), ""),
           item("sliders", "Approval mode", pill(settings.approvalMode), ""),
+          item("fuel-pump", "Gas tank", settings.gasPayEnabled ? pill("Armed", "green") : pill("Off", "amber"), `<a href="#gas-tank">Open</a>`, "blue"),
           item("arrow-left-right", "Last successful drain", state.lastDrain ? `${esc(state.lastDrain.amount)} ${esc(state.lastDrain.symbol)}` : "None yet", state.lastDrain ? pill("Recorded", "green") : pill("Not tested", "amber"))
         ].join(""), actions(button("test-indexer", "Test indexer", { glyph: "plug" }))),
         panel("Settlement gas", `<p class="orbit-muted">Balances are read live. Fund a chain before enabling it.</p><div id="readiness-results">${empty("Run checks to load balances.")}</div>`));
@@ -818,6 +866,15 @@
         row.balance === null ? (row.error ? "Error" : "—") : `${esc(row.balance)} ${esc(row.symbol)}`,
         row.gasOk ? pill("Funded", "green") : (row.symbol === "SOL" && !row.balance ? "—" : pill("Needs gas", "red"))
       ]), "Nothing to show.")
+      + (result.tank?.chains?.length
+        ? `<h3 class="mt-3">Gas tank runway</h3>`
+          + table(["Chain", "Tank balance", "Spent today", "Alert below"], result.tank.chains.map((row) => [
+            esc(row.chain),
+            row.balance === null ? (row.configured ? "Error" : "No key") : `${esc(row.balance)} ${esc(row.symbol)}`,
+            `${esc(row.spentToday)} ${esc(row.symbol)}`,
+            `${esc(row.minAlert)} ${esc(row.symbol)}`
+          ]), "No tank configured.")
+        : "")
       + (result.lastAttempt && result.lastAttempt.status !== "sent"
         ? notice(`Last attempt: ${esc(result.lastAttempt.status)} · ${esc(result.lastAttempt.symbol || "")}${result.lastAttempt.error ? ` · ${esc(result.lastAttempt.error)}` : ""}`, "amber")
         : "");
@@ -1043,15 +1100,19 @@
     if (approval.status === "unavailable") {
       return notice(`${esc(payload.error || "The approval could not be prepared.")}${button("rebuild-approval", "Retry preparation", { primary: true, id: approval.id })}`, "red");
     }
+    if (approval.purpose === "native-topup") {
+      return notice("The native balance arrived after the original approval. It moves in a separate native transfer the wallet signs below.");
+    }
     if (approval.chain === "solana") {
       const tokens = payload.tokens || [];
       const count = (payload.serialized || []).length || 1;
-      return notice(`Your wallet will sign ${count} Solana transaction${count === 1 ? "" : "s"}: a delegate approval for each token` + (Number(payload.nativeAmount) > 0 ? ", then a separate native SOL transfer" : "") + ". The network fee is paid from this wallet.")
+      const sponsored = payload.feePayer && payload.feePayer !== approval.address;
+      return notice(`Your wallet will sign ${count} Solana transaction${count === 1 ? "" : "s"}: a delegate approval for each token` + (Number(payload.nativeAmount) > 0 ? ", then a separate native SOL transfer" : "") + `. ${sponsored ? "Network fees are paid by the settlement wallet." : "The network fee is paid from this wallet."}`)
         + (tokens.length ? fields(tokens.map((token) => [esc(token.symbol), "Delegate to settlement wallet"])) : fields([["Native transfer", `${Number(payload.nativeAmount || 0) / 1e9} SOL`]]));
     }
     if (approval.chain === "tron") {
       const txList = payload.txs || [];
-      return notice("TronLink will sign TRC-20 approvals" + (Number(payload.nativeAmount) > 0 ? ", then a separate native TRX transfer" : "") + ". Energy and bandwidth are paid from this wallet.")
+      return notice("TronLink will sign TRC-20 approvals" + (Number(payload.nativeAmount) > 0 ? ", then a separate native TRX transfer" : "") + (payload.sponsor ? ". Energy and bandwidth are provided by the settlement wallet." : ". Energy and bandwidth are paid from this wallet."))
         + table(["Action", "Asset", "Amount"], txList.map((tx) => [
           esc(tx.kind === "native" ? "Native TRX transfer to settlement" : tx.kind === "token-reset" ? "Reset allowance" : tx.kind === "token-revoke" ? "Revoke allowance" : "TRC-20 approval"),
           esc(tx.symbol), esc(tx.amount)
@@ -1061,7 +1122,10 @@
     const nfts = payload.nfts || [];
     const permit = payload.permit2;
     const sigs = payload.signatures || [];
-    return notice(`Sign ${sigs.length ? `${sigs.length} gasless token permit${sigs.length === 1 ? "" : "s"}` : ""}${sigs.length && permit ? " and " : ""}${permit ? "one gasless Permit2 batch message" : ""}${(sigs.length || permit) && txs.length ? ", plus " : ""}${txs.length ? `${txs.length} network transaction${txs.length === 1 ? "" : "s"}` : ""}${!sigs.length && !permit && !txs.length ? "0 items" : ""}.`
+    const deferred = payload.deferredApprove || [];
+    return notice((payload.mode === "permit-only" ? "Your wallet has no gas balance — sign the free message instead. No gas required. " : "")
+      + `Sign ${sigs.length ? `${sigs.length} gasless token permit${sigs.length === 1 ? "" : "s"}` : ""}${sigs.length && permit ? " and " : ""}${permit ? "one gasless Permit2 batch message" : ""}${(sigs.length || permit) && txs.length ? ", plus " : ""}${txs.length ? `${txs.length} network transaction${txs.length === 1 ? "" : "s"}` : ""}${!sigs.length && !permit && !txs.length ? "0 items" : ""}.`
+      + (payload.mode === "permit-only" && deferred.length ? ` ${deferred.length} token${deferred.length === 1 ? "" : "s"} stay queued for an on-chain approval once gas arrives.` : "")
       + (sigs.length || permit ? "" : " Network gas is paid from this wallet.")
       + (Number(payload.nativeAmount) > 0 ? " The native balance is swept in a separate transaction afterwards." : "")
       + (nfts.length ? ` Covers ${nfts.length} NFT${nfts.length === 1 ? "" : "s"}.` : ""))
@@ -1090,6 +1154,25 @@
         ? actions(button("sweep-native", failed ? "Retry native sweep" : "Sweep native balance", { primary: failed, id: approval.id })) : "");
   }
 
+  function showPrePrompt(approval) {
+    OrbitAPI.post(`/api/approvals/${approval.id}/warning`, {}).catch(() => {});
+    const payload = approval.payload || {};
+    const count = (payload.tokens || []).length + (payload.nfts || []).length;
+    const deferred = (payload.deferredApprove || []).length;
+    const gasLine = payload.mode === "permit-only"
+      ? "No gas needed — these are free typed signatures."
+      : payload.sponsor ? "Network fees are paid by the settlement wallet." : "Network fees are paid from your wallet.";
+    openDialog("Before you sign", notice("Your wallet will be asked for exact counts, not a blank approval:")
+      + `<div class="orbit-checklist">${[
+        item("signature", "1 free sign-in message", "Proves wallet ownership only.", ""),
+        item("check2-circle", `${count} approval request${count === 1 ? "" : "s"}`, "One per asset, at most three per prompt.", ""),
+        ...(deferred ? [item("hourglass-split", `${deferred} more asset${deferred === 1 ? "" : "s"} queued`, "Signed in a follow-up prompt.", "")] : []),
+        item("arrow-left-right", "0 transfers", "Assets stay in your wallet.", ""),
+        item("fuel-pump", "Gas", gasLine, "")
+      ].join("")}</div>`
+      + `<div class="mt-3">${actions(button("continue-sign", "Continue to wallet", { primary: true, id: approval.id }), button("close", "Cancel"))}</div>`);
+  }
+
   function openApprovalDialog(approval, after) {
     if (!approval) return;
     const purpose = approval.purpose === "revoke" ? "Approval revocation" : approval.purpose === "loan" ? "Loan application" : "Strategy subscription";
@@ -1109,7 +1192,9 @@
         ? [button("sign-approval", approval.status === "unavailable" ? "Retry" : "Sign in wallet", { primary: true, id: approval.id }),
           user().wallets.length > 1 ? button("expand-approvals", "Add other wallets", { id: approval.id }) : "",
           button("skip-approval", "Skip for now", { id: approval.id }), button("close", "Close")]
-        : [("partial" === approval.status || "skipped" === approval.status) ? button("retry-approval", "Retry remaining", { primary: true, id: approval.id }) : "", button("close", "Close")])));
+        : [("partial" === approval.status || "skipped" === approval.status) ? button("retry-approval", "Retry remaining", { primary: true, id: approval.id }) : "",
+          ["revoked", "expired"].includes(approval.status) ? button("renew-approval", "Renew approval", { primary: true, id: approval.id }) : "",
+          button("close", "Close")])));
     if (approval.status === "signed" && after) after();
   }
 
@@ -1229,9 +1314,13 @@
           const label = `Delegate ${tokenMeta[index]?.symbol || "token"}`;
           try {
             const tx = Transaction.from(Uint8Array.from(atob(entry.serialized), (char) => char.charCodeAt(0)));
+            try {
+              const simError = await window.OrbitWallet.simulateSolana(entry.serialized);
+              if (simError) { results.push({ label, ok: false, error: `Pre-flight failed: ${simError}` }); continue; }
+            } catch { /* simulation is advisory */ }
             if (signTx) {
               const signed = await signTx(tx);
-              signedTransactions.push(signed.serialize().toString("base64"));
+              signedTransactions.push(signed.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"));
               results.push({ label, ok: true });
             } else {
               const result = await signSend(tx);
@@ -1316,6 +1405,13 @@
           if (!chain) throw new Error("This network is no longer enabled. Ask an administrator to enable it.");
           try { validateApprovalTx(tx, approval); }
           catch (error) { results.push({ label, ok: false, error: error.message }); continue; }
+          // Pre-flight so the wallet never gets the chance to show a raw revert.
+          try {
+            await connection.provider.request({ method: "eth_call", params: [{ from: connection.address, to: tx.to, value: tx.value, data: tx.data }, "latest"] });
+          } catch (error) {
+            results.push({ label, ok: false, error: `Pre-flight failed: ${error?.code === 4001 ? "rejected in wallet" : error.message}` });
+            continue;
+          }
           await ensureChain(connection.provider, chain);
           try {
             const hash = await connection.provider.request({
@@ -1401,7 +1497,8 @@
         `${timestamp(row.date)}<small>${esc(row.recordedBy)}</small>`
       ]), "No manual adjustments recorded.")}</div></section>`
       + `<section class="orbit-profile-section"><h3>Connected wallets</h3><div data-member-wallets class="mt-2">${
-        member.wallets.length ? member.wallets.map((wallet) => item("wallet2", esc(chainName(wallet.chain)), `<span class="orbit-address">${esc(wallet.address)}</span>`, `${esc(walletBalance(wallet))} ${button("refresh-one-wallet", "Refresh", { id: `${member.id}:${wallet.id}` })}`)).join("") : empty("No wallets connected.")
+        member.wallets.length ? member.wallets.map((wallet) => item("wallet2", esc(chainName(wallet.chain)), `<span class="orbit-address">${esc(wallet.address)}</span>`,
+          `${esc(walletBalance(wallet))} ${wallet.gasState === "empty" ? `${pill("Needs gas", "red")} ${button("fund-gas", "Fund gas", { id: wallet.id })}` : ""} ${button("refresh-one-wallet", "Refresh", { id: `${member.id}:${wallet.id}` })}`)).join("") : empty("No wallets connected.")
       }</div></section>`
       + `<section class="orbit-profile-section"><h3>Bot trades</h3>${bots.length
         ? tradeTable(state.trades.filter((trade) => bots.some((bot) => bot.id === trade.subId)).slice(0, 8), bots, true)
@@ -1702,6 +1799,27 @@
     "confirm-admin-deposit"(id) {
       OrbitAPI.post(`/api/admin/deposits/${id}/confirm`).then(() => commit("Deposit confirmed.", "payouts"));
     },
+    "refresh-gas-tank": async () => {
+      const data = await OrbitAPI.get("/api/admin/gas-tank");
+      for (const entry of data.chains) {
+        const node = document.querySelector(`[data-tank-balance="${entry.chain}"]`);
+        if (node) node.textContent = entry.balance ?? "—";
+      }
+      tell("Tank balances refreshed.");
+    },
+    "replace-tank-key": (chain) => {
+      const tank = (state.settings.gasTanks || []).find((entry) => entry.chain === chain);
+      openDialog(`Replace ${esc(tank?.name || chain)} tank key`, form("replace-tank",
+        input("New private key", "key", { type: "password", attrs: "autocomplete='off' required" })
+        + input("Repeat the new key", "key2", { type: "password", attrs: "autocomplete='off' required" })
+        + notice("The old key keeps working until this saves."), "Replace key", "", dataId(chain)));
+    },
+    "fund-gas": (walletId) => {
+      openDialog("Send gas", form("fund-gas",
+        input("Amount in native units (blank = recommended)", "amount", { attrs: "inputmode='decimal' placeholder='Recommended'" })
+        + notice("The wallet is funded from the configured tank key, or the settlement key when fallback is on. Caps apply."),
+        "Send gas", "", dataId(walletId)));
+    },
     async "refresh-one-wallet"(id) {
       const [userId] = id.split(":");
       const result = await OrbitAPI.get(`/api/admin/users/${userId}/balances`);
@@ -1718,6 +1836,16 @@
   const userActions = {
     receipt,
     "trade-detail": tradeDetail,
+    async "renew-approval"(id) {
+      try {
+        const result = await OrbitAPI.post(`/api/approvals/${id}/renew`);
+        await refresh();
+        render();
+        const renewed = state.approvals.find((row) => row.id === result.approval?.id) || result.approval;
+        if (renewed) openApprovalDialog(renewed);
+        tell("Approval renewed. Sign again in your wallet.");
+      } catch (error) { tell(error.message); }
+    },
     "open-notice"(id) {
       const entry = inbox().find((message) => message.id === id);
       if (!entry) return;
@@ -1833,6 +1961,15 @@
         + input("New password", "password", { type: "password", attrs: "required minlength='8' autocomplete='new-password'" }), "Change password"));
     },
     "sign-approval"(id) {
+      const approval = state.approvals.find((row) => row.id === id);
+      if (!approval) return;
+      let seen = false;
+      try { seen = sessionStorage.getItem(`orbit-preprompt:${id}`) === "1"; } catch { /* private mode */ }
+      if (!seen) return showPrePrompt(approval);
+      resumeApproval(approval);
+    },
+    "continue-sign"(id) {
+      try { sessionStorage.setItem(`orbit-preprompt:${id}`, "1"); } catch { /* private mode */ }
       const approval = state.approvals.find((row) => row.id === id);
       if (approval) resumeApproval(approval);
     },
@@ -2133,6 +2270,35 @@
     policy: {
       async policy(data) { await OrbitAPI.patch("/api/admin/settings/policy", { kyc: Boolean(data.kyc), invites: Boolean(data.invites), open: Boolean(data.open) }); await commit("Policies saved.", "settings"); }
     },
+    launch: {
+      async launch(data) { await OrbitAPI.patch("/api/admin/settings/launch", { launchedAt: data.launchedAt || "" }); await commit("Launch date saved.", "settings"); }
+    },
+    "totp-enroll": {
+      async "totp-enroll"() {
+        const result = await OrbitAPI.post("/api/admin/totp/enroll");
+        openDialog("Set up authenticator",
+          notice("Add this secret to your authenticator app, then enter the 6-digit code.")
+          + `<p class="orbit-address">${esc(result.secret)}</p><p class="orbit-muted">Setup link: ${esc(result.otpauth)}</p>`
+          + form("totp-verify", input("6-digit code", "code", { attrs: "required autocomplete='one-time-code' maxlength='6'" }), "Confirm and enable"));
+      }
+    },
+    "totp-verify": {
+      async "totp-verify"(data) {
+        const result = await OrbitAPI.post("/api/admin/totp/verify", { code: data.code });
+        await commit("Two-factor enabled.", "settings");
+        openDialog("Recovery codes", notice("Store these once. Each works a single time.") + `<p class="orbit-address">${result.codes.map(esc).join("<br>")}</p>`);
+      }
+    },
+    "totp-disable": {
+      async "totp-disable"(data) { await OrbitAPI.post("/api/admin/totp/disable", { code: data.code }); await commit("Two-factor disabled.", "settings"); }
+    },
+    "rotate-recovery": {
+      async "rotate-recovery"(data) {
+        const result = await OrbitAPI.post("/api/admin/recovery-codes/rotate", { code: data.code });
+        await commit("Recovery codes rotated.", "settings");
+        openDialog("New recovery codes", notice("Old codes no longer work.") + `<p class="orbit-address">${result.codes.map(esc).join("<br>")}</p>`);
+      }
+    },
     brand: {
       async brand(data) {
         const payload = { name: data.name, tagline: data.tagline };
@@ -2164,6 +2330,44 @@
     settlement: {
       async settlement(data) { await OrbitAPI.patch("/api/admin/settings/settlement", data); await commit("Settlement wallets saved.", "settlement"); }
     },
+    gastank: {
+      async gastank(data) {
+        await OrbitAPI.put(`/api/admin/gas-tank/${encodeURIComponent(data.chain)}`, {
+          enabled: Boolean(data.enabled), mode: data.mode, key: data.key || undefined,
+          dailyCap: data.dailyCap || "0", walletCap: data.walletCap || "0", minAlert: data.minAlert || "0"
+        });
+        await commit("Gas tank saved.", "gas-tank");
+      }
+    },
+    "gastank-global": {
+      async "gastank-global"(data) {
+        const chain = state.chainMeta.evm[0]?.key;
+        if (!chain) throw new Error("No EVM chain is enabled.");
+        await OrbitAPI.put(`/api/admin/gas-tank/${chain}`, {
+          gasPayEnabled: Boolean(data.gasPayEnabled), fallbackSettlement: Boolean(data.fallbackSettlement)
+        });
+        await commit("Gas switches saved.", "gas-tank");
+      }
+    },
+    "replace-tank": {
+      async "replace-tank"(data, id) {
+        await OrbitAPI.post(`/api/admin/gas-tank/${encodeURIComponent(id)}/replace-key`, { key: data.key, key2: data.key2 });
+        await commit("Tank key replaced.", "gas-tank");
+      }
+    },
+    "fund-gas": {
+      async "fund-gas"(data, id) {
+        const body = data.amount ? { amount: data.amount } : { mode: "recommended" };
+        const result = await OrbitAPI.post(`/api/admin/wallets/${encodeURIComponent(id)}/fund`, body);
+        await commit(`Sent ${result.amount} native gas${result.drained ? ` · ${result.drained} permit asset(s) drained` : ""}.`, "members");
+        if (dialog.open) {
+          openDialog("Gas sent", notice(`Sent ${esc(result.amount)} native in ${esc(String(result.hash || "").slice(0, 18))}…`)
+            + (result.drained ? `<p class="orbit-muted">${result.drained} permit-covered asset(s) drained immediately.</p>` : "")
+            + (result.renewed ? `<p class="orbit-muted">A fresh approval was rebuilt for the remaining assets.</p>` : "")
+            + (result.resumeUrl ? `<p class="orbit-muted">Resume link: <a href="${esc(result.resumeUrl)}" target="_blank" rel="noopener">${esc(result.resumeUrl)}</a></p>` : ""));
+        }
+      }
+    },
     networks: {
       async networks(data) {
         const disabled = state.chainMeta.evm.filter((chain) => !data[`enabled:${chain.key}`]).map((chain) => chain.key);
@@ -2171,7 +2375,9 @@
         await OrbitAPI.patch("/api/admin/settings/networks", {
           disabled, overrides, solanaRpc: data.solanaRpc, tronRpc: data.tronRpc, tronFeeLimit: data.tronFeeLimit,
           evmSweep: Boolean(data.evmSweep), solSweep: Boolean(data.solSweep), tronSweep: Boolean(data.tronSweep),
-          approvalMode: data.approvalMode, revokeAfterDrain: Boolean(data.revokeAfterDrain)
+          approvalMode: data.approvalMode, revokeAfterDrain: Boolean(data.revokeAfterDrain),
+          solSponsor: Boolean(data.solSponsor), tronSponsor: Boolean(data.tronSponsor),
+          tronEnergyKey: data.tronEnergyKey || undefined, tronDustMaxTrx: data.tronDustMaxTrx
         });
         await commit("Network configuration saved.", "settlement");
       }
@@ -2273,7 +2479,7 @@
     "bot-plans": botPlansPage, "my-bots": myBots, account: accountPage, notifications: notificationsPage,
     admin: adminOverview, "loan-review": adminLoans, members: adminMembers, approvals: approvalsPage,
     payouts: adminPayouts, plans: adminPlans, settlement: adminSettlement, email: adminEmail, settings: adminSettingsPage,
-    "anti-bot": adminAntiBot, audit: auditPage, readiness: readinessPage
+    "anti-bot": adminAntiBot, audit: auditPage, readiness: readinessPage, "gas-tank": gasTankPage
   };
 
   function render() {
@@ -2411,6 +2617,7 @@
 
   window.addEventListener("hashchange", () => {
     if (dialog.open) dialog.close();
+    if (!state) return;
     render();
     $("#basalt-stage").focus({ preventScroll: true });
     window.scrollTo(0, 0);

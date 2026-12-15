@@ -61,7 +61,14 @@
 
   async function init() {
     try {
-      const { settings } = await fetch("/api/config").then((r) => r.json());
+      const config = await fetch("/api/config").then((r) => r.json());
+      const { settings } = config;
+      if (config.domainNew) {
+        const banner = document.createElement("p");
+        banner.className = "domain-warning";
+        banner.textContent = "This domain is new, so your wallet may show a warning. That is expected — signing in is a free message and no funds move.";
+        document.querySelector("#content")?.prepend(banner);
+      }
       document.querySelectorAll("[data-site-name]").forEach((node) => { node.textContent = settings.name; });
       document.title = settings.name + " · Wallet-informed lending and automated strategies";
       if (settings.logo) document.querySelectorAll(".site-mark").forEach((mark) => {

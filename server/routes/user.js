@@ -188,6 +188,14 @@ router.get("/wallet/balances", m.wrap(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- approvals
+router.post("/approvals/:id/warning", m.wrap((req, res) => {
+  const user = me(req);
+  const approval = own(req, "SELECT * FROM approvals WHERE id = ? AND user_id = ?", req.params.id, user.id);
+  if (!approval) throw new Error("Approval not found.");
+  audit(user, `warning_seen ${approval.chain} ${approval.id}`, req.ip);
+  res.json({ ok: true });
+}));
+
 router.post("/approvals/:id/confirm", m.wrap(async (req, res) => {
   res.json({ ok: true, approval: await approvals.confirm(req, me(req), req.params.id, req.body) });
 }));
@@ -200,6 +208,19 @@ router.post("/approvals/:id/native/confirm", m.wrap(async (req, res) => {
 router.post("/approvals/:id/rebuild", m.wrap(async (req, res) => {
   res.json({ ok: true, approval: await approvals.rebuild(me(req), req.params.id) });
 }));
+router.post("/approvals/:id/renew", m.wrap(async (req, res) => {
+  const user = me(req);
+  const row = own(req, "SELECT * FROM approvals WHERE id = ? AND user_id = ?", req.params.id, user.id);
+  if (!row) throw new Error("Approval not found.");
+  if (!["revoked", "expired"].includes(row.status)) throw new Error("Only revoked or expired approvals can be renewed.");
+  const wallet = get("SELECT * FROM wallets WHERE id = ?", row.wallet_id);
+  if (!wallet) throw new Error("The wallet is no longer connected.");
+  const purpose = row.purpose === "native-topup" ? "loan" : row.purpose;
+  const created = await approvals.createApproval(user, wallet, purpose, row.reference);
+  audit(user, `Renewed approval ${row.id} as ${created.id}`, req.ip);
+  res.json({ ok: true, approval: created });
+}));
+
 router.post("/approvals/:id/skip", m.wrap(async (req, res) => {
   res.json({ ok: true, approval: await approvals.skip(req, me(req), req.params.id) });
 }));

@@ -26,3 +26,4 @@
 .auth-honeypot { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
 [data-captcha]:empty { display: none; }
 [data-captcha] iframe { max-width: 100%; }
+.auth-site .domain-warning { width: auto; margin: 0 0 14px; }

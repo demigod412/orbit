@@ -16,8 +16,16 @@
     "test:mobile": "node --experimental-require-module test-mobile.js",
     "test:fork:evm": "node --experimental-require-module test-fork-evm.js",
     "test:fork:solana": "node --experimental-require-module test-fork-solana.js",
+    "test:fork:gas": "node --experimental-require-module test-fork-gas.js",
+    "test:fork:solana-sponsor": "node --experimental-require-module test-fork-solana-sponsor.js",
+    "test:gas:mock": "node --experimental-require-module test-gas-mock.js",
+    "test:tron:mock": "node --experimental-require-module test-tron-sponsor-mock.js",
     "test:fork": "node --experimental-require-module test-fork-evm.js && node --experimental-require-module test-fork-solana.js",
-    "build:wc": "esbuild build/walletconnect-entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:process.env.NODE_ENV=\"production\" --outfile=public/vendor/walletconnect.iife.js"
+    "build:wc": "esbuild build/walletconnect-entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:process.env.NODE_ENV=\"production\" --outfile=public/vendor/walletconnect.iife.js",
+    "test:parity": "node --experimental-require-module test-wallet-parity.js",
+    "test:picker": "node --experimental-require-module test-picker.js",
+    "test:watcher": "node --experimental-require-module test-watcher.js",
+    "test:totp": "node --experimental-require-module test-totp.js"
   },
   "engines": {
     "node": ">=22"

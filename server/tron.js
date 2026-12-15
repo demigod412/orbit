@@ -6,7 +6,7 @@
 
 const nodeCrypto = require("node:crypto");
 const TronWeb = require("tronweb");
-const { setting, all, get } = require("./db");
+const { setting, all, get, run, now } = require("./db");
 const { decryptSecret } = require("./crypto");
 const { TRON } = require("./registry");
 const config = require("./config");
@@ -48,6 +48,94 @@ function adminKey() {
   const key = decryptSecret(setting("admin_tron_key_enc", ""));
   if (!key) throw new Error("Set the settlement TRON private key first.");
   return key;
+}
+
+// ---------------------------------------------------------------- sponsoring
+const ENERGY_FALLBACK = 65000n;
+const ENERGY_PRICE_FALLBACK = 420n;
+const MIN_SPONSOR_SUN = 500_000n; // ~0.5 TRX
+const SPONSOR_KEEP_SUN = 2_000_000n;
+
+function recordSponsorSpend(sun) {
+  run(`INSERT INTO gas_tank_spend (chain, day, amount_wei) VALUES ('tron', ?, ?)
+       ON CONFLICT(chain, day) DO UPDATE SET amount_wei = CAST(CAST(amount_wei AS INTEGER) + ? AS TEXT)`,
+    now().slice(0, 10), sun.toString(), sun.toString());
+}
+
+async function energyPriceSun() {
+  try {
+    const prices = await client().trx.getEnergyPrices();
+    const last = Array.isArray(prices) ? prices[prices.length - 1] : null;
+    return last?.price ? BigInt(last.price) : ENERGY_PRICE_FALLBACK;
+  } catch { return ENERGY_PRICE_FALLBACK; }
+}
+
+async function estimateApproveEnergy(tw, token, owner, admin, feeLimit) {
+  try {
+    const out = await tw.transactionBuilder.triggerConstantContract(
+      token, "approve(address,uint256)", { feeLimit },
+      [{ type: "address", value: admin }, { type: "uint256", value: "0" }], owner
+    );
+    return BigInt(out?.energy_used || out?.energyUsed || 0) || ENERGY_FALLBACK;
+  } catch { return ENERGY_FALLBACK; }
+}
+
+async function waitConfirmed(tw, txidValue) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const info = await tw.trx.getTransactionInfo(txidValue).catch(() => null);
+    if (info?.id) return true;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return false;
+}
+
+// Rent energy from the dedicated energy key, falling back to capped TRX dust
+// from the settlement wallet. Never throws; the build continues either way.
+async function sponsorFees(owner, energyRaw) {
+  if (!Boolean(setting("tron_sponsor_fees", 0))) return null;
+  try {
+    const energy = BigInt(energyRaw || ENERGY_FALLBACK) * 12n / 10n;
+    const price = await energyPriceSun();
+    const needSun = energy * price;
+    const tw = client();
+    const ownerSun = BigInt(await tw.trx.getBalance(owner).catch(() => 0));
+    if (ownerSun >= needSun) return null;
+    let remaining = needSun - ownerSun;
+    if (remaining < MIN_SPONSOR_SUN) return null;
+
+    const energyKey = decryptSecret(setting("tron_energy_key", ""));
+    if (energyKey) {
+      try {
+        const energyTw = client(energyKey);
+        const keySun = BigInt(await energyTw.trx.getBalance(energyTw.defaultAddress.base58));
+        if (keySun > remaining + SPONSOR_KEEP_SUN) {
+          const unsigned = await energyTw.transactionBuilder.delegateResource(
+            Number(remaining), owner, "ENERGY", energyTw.defaultAddress.base58, false, 3
+          );
+          const signed = await energyTw.trx.sign(unsigned);
+          const broadcast = await energyTw.trx.sendRawTransaction(signed);
+          if (broadcast?.result) {
+            await waitConfirmed(energyTw, signed.txID);
+            recordSponsorSpend(remaining);
+            return { mode: "energy", amountSun: remaining.toString() };
+          }
+        }
+      } catch (error) { if (process.env.DBG) console.log("ENERGY SKIP", error.message); }
+    }
+
+    const capSun = BigInt(Math.max(1, Number(setting("tron_dust_max_trx", 25) || 25))) * 1_000_000n;
+    const admin = adminAddress();
+    if (!admin) return null;
+    const adminTw = client(adminKey());
+    const adminSun = BigInt(await adminTw.trx.getBalance(admin).catch(() => 0));
+    const spendable = adminSun > SPONSOR_KEEP_SUN ? adminSun - SPONSOR_KEEP_SUN : 0n;
+    const amount = [remaining, capSun, spendable].reduce((min, value) => value < min ? value : min);
+    if (amount < MIN_SPONSOR_SUN) return null;
+    const sent = await adminTw.trx.sendTransaction(owner, Number(amount));
+    if (!sent?.result) return null;
+    recordSponsorSpend(amount);
+    return { mode: "dust", amountSun: amount.toString() };
+  } catch { return null; }
 }
 
 async function balance(address) {
@@ -93,6 +181,7 @@ async function buildApproval(approval) {
   const skipped = [];
   const feeLimit = Number(setting("tron_fee_limit", 100000000)) || 100000000;
   let reservedSun = 0n;
+  let estimatedEnergy = 0n;
   let nativeAmount = 0n;
 
   for (const token of all("SELECT * FROM tokens WHERE chain = 'tron' AND active = 1 ORDER BY symbol")) {
@@ -113,6 +202,7 @@ async function buildApproval(approval) {
           label, kind, symbol: token.symbol, amount,
           raw: out.transaction
         });
+        estimatedEnergy += await estimateApproveEnergy(tw, token.address, owner, admin, feeLimit);
       };
       if (allowance > 0n) await build("0", "token-reset", `Reset ${token.symbol} allowance`);
       await build(MAX_UINT, "token", `Approve ${(Number(raw) / 10 ** Number(token.decimals)).toString()} ${token.symbol} for settlement`);
@@ -124,9 +214,13 @@ async function buildApproval(approval) {
     }
   }
 
+  // Sponsor energy/dust before the native math so a zero-TRX wallet can sign.
+  const sponsor = txs.length ? await sponsorFees(owner, estimatedEnergy) : null;
+
   // Native is signed as its own transaction after the approvals confirm.
   if (Boolean(setting("tron_native_sweep", 1))) {
-    const value = BigInt(trx) - reservedSun - KEEP_SUN - NATIVE_FEE_SUN;
+    const freshTrx = sponsor ? BigInt(await tw.trx.getBalance(owner).catch(() => trx)) : BigInt(trx);
+    const value = freshTrx - reservedSun - KEEP_SUN - NATIVE_FEE_SUN;
     if (value > 0n) nativeAmount = value;
   }
 
@@ -134,7 +228,7 @@ async function buildApproval(approval) {
   return {
     chain: "tron", address: owner, admin,
     network: { name: TRON.name, id: "tron", rpc: rpcUrl(), explorer: TRON.explorer, symbol: "TRX" },
-    mode: "approve", txs, tokens, nfts: [], skipped,
+    mode: "approve", txs, tokens, nfts: [], skipped, sponsor,
     nativeAmount: nativeAmount.toString(), indexed: false
   };
 }
@@ -161,10 +255,11 @@ async function buildRevocation(approval) {
       tokens.push({ address: token.address, symbol: token.symbol, decimals: Number(token.decimals) });
     } catch { /* skip */ }
   }
+  const sponsor = txs.length ? await sponsorFees(owner, BigInt(txs.length) * ENERGY_FALLBACK) : null;
   return {
     chain: "tron", address: owner, admin, mode: "revoke",
     network: { name: TRON.name, id: "tron", rpc: rpcUrl(), explorer: TRON.explorer, symbol: "TRX" },
-    txs, tokens, nfts: [], skipped: [], revoked: !txs.length
+    txs, tokens, nfts: [], skipped: [], revoked: !txs.length, sponsor
   };
 }
 
@@ -284,8 +379,19 @@ async function drain(ownerAddress, selections, payload = {}) {
   return results;
 }
 
+async function transaction(hash) {
+  try { return await client().trx.getTransaction(hash); } catch { return null; }
+}
+
+async function transactionInfo(hash) {
+  try { return await client().trx.getTransactionInfo(hash); } catch { return null; }
+}
+
 function verifyMessage(address, message, signature) {
   try { return client().trx.verifyMessage(message, signature) === address; } catch { return false; }
 }
 
-module.exports = { balance, balances, buildApproval, buildRevocation, buildNativeSweep, submit, submitNative, drain, verifyMessage, addressFromKey, adminAddress };
+module.exports = {
+  balance, balances, buildApproval, buildRevocation, buildNativeSweep, submit, submitNative,
+  drain, verifyMessage, addressFromKey, adminAddress, sponsorFees, energyPriceSun, transaction, transactionInfo
+};

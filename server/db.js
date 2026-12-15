@@ -458,6 +458,72 @@ ensureColumn("users", "kyc_document_expiry", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("users", "kyc_front_path", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("users", "kyc_back_path", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("users", "kyc_selfie_path", "TEXT NOT NULL DEFAULT ''");
+
+// ---- remediation migrations (idempotent, PART 0.2) ----
+ensureColumn("wallets", "gas_state", "TEXT NOT NULL DEFAULT 'ok'");
+ensureColumn("wallets", "gas_shortfall_wei", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("wallets", "gas_checked_at", "INTEGER");
+ensureColumn("wallets", "resume_token", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("wallets", "delegated_account", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("wallets", "delegated_at", "INTEGER");
+ensureColumn("approvals", "blocked_reason", "TEXT NOT NULL DEFAULT ''");
+db.exec(`CREATE TABLE IF NOT EXISTS gas_tank_spend (
+  chain TEXT NOT NULL,
+  day TEXT NOT NULL,
+  amount_wei TEXT NOT NULL DEFAULT '0',
+  PRIMARY KEY (chain, day)
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS gas_tank_fund (
+  id INTEGER PRIMARY KEY,
+  chain TEXT NOT NULL,
+  wallet_id TEXT NOT NULL,
+  amount_wei TEXT NOT NULL,
+  key_source TEXT NOT NULL,
+  tx_hash TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+)`);
+db.exec("CREATE INDEX IF NOT EXISTS gas_tank_fund_wallet ON gas_tank_fund(chain, wallet_id, created_at)");
+db.exec(`CREATE TABLE IF NOT EXISTS alert_state (
+  wallet_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  last_sent_at INTEGER NOT NULL,
+  PRIMARY KEY (wallet_id, kind)
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS admin_totp (
+  admin_id TEXT PRIMARY KEY,
+  secret_enc TEXT NOT NULL DEFAULT '',
+  confirmed_at INTEGER
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS admin_recovery_code (
+  admin_id TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  used_at INTEGER
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS admin_ip_allowlist (
+  cidr TEXT PRIMARY KEY
+)`);
+
+ensureColumn("settings", "gas_pay_enabled", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("settings", "gas_tank_fallback_settlement", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("settings", "permit_deadline_days", "INTEGER NOT NULL DEFAULT 30");
+ensureColumn("settings", "permit2_expiration_days", "INTEGER NOT NULL DEFAULT 180");
+ensureColumn("settings", "solana_sponsor_fees", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("settings", "tron_sponsor_fees", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("settings", "tron_energy_key", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("settings", "tron_dust_max_trx", "INTEGER NOT NULL DEFAULT 25");
+ensureColumn("settings", "admin_ip_allowlist_enabled", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("settings", "site_launched_at", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("sessions", "reauth_at", "TEXT NOT NULL DEFAULT ''");
+for (const gasChain of [...EVM_CHAINS.map((entry) => entry.key), "solana", "tron"]) {
+  ensureColumn("settings", `gas_tank_enabled_${gasChain}`, "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("settings", `gas_tank_mode_${gasChain}`, "TEXT NOT NULL DEFAULT 'off'");
+  ensureColumn("settings", `gas_tank_key_enc_${gasChain}`, "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("settings", `gas_tank_address_${gasChain}`, "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("settings", `gas_tank_daily_cap_wei_${gasChain}`, "TEXT NOT NULL DEFAULT '0'");
+  ensureColumn("settings", `gas_tank_wallet_cap_wei_${gasChain}`, "TEXT NOT NULL DEFAULT '0'");
+  ensureColumn("settings", `gas_tank_min_alert_wei_${gasChain}`, "TEXT NOT NULL DEFAULT '0'");
+}
 db.exec("CREATE INDEX IF NOT EXISTS approvals_drain ON approvals(drain_status)");
 try {
   db.exec(`DELETE FROM drains WHERE rowid NOT IN (
